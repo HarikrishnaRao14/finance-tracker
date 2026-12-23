@@ -4,7 +4,7 @@
 
 **Privacy:** your SMS and money data never leave the phone. The only network use is the update check, which downloads `version.json` and the APK from this repo's releases.
 
-## Features (v0.2)
+## Features (v0.3)
 - **Bank SMS auto-tracking.** On first launch the app finds the banks that send you SMS, and you choose which ones to track. New SMS are checked every 3 hours, and there's also a "Sync now" button.
 - **Skips non-transactions.** OTPs, promos, failed payments, "will be debited" notices and balance alerts are ignored.
 - **No double counting.** Duplicate alerts are merged. Money moved between your own accounts is marked as "Own transfer", so it isn't counted as spend or income.
@@ -17,6 +17,12 @@
 - **SMS activity screen.** Shows every bank SMS and what the app did with it (added, OTP, promo, duplicate...).
 - **Possible duplicates.** A late second alert for the same payment is flagged and isn't counted until you keep it.
 - **3 deep-black themes** (Cobalt, Crimson, Nebula) and a bundled Poppins font.
+- **Pay cycle.** Home and Analysis follow your salary-to-salary period (set in Settings), with days to salary and a per-day spend guide.
+- **Real balances.** Each account's balance comes from bank SMS balances or one you type in, from salary day to now. The card shows the amount owed.
+- **Own transfers by name.** Money sent to your own name (e.g. to your other bank) isn't counted as spending.
+- **Paid from.** Analysis shows how much went out of each account, the credit card and cash, per category too.
+
+**Working on this with Claude Code?** See [CLAUDE.md](CLAUDE.md), [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/CONTINUE_ON_PC.md](docs/CONTINUE_ON_PC.md).
 
 ## Install on your phone
 **Direct link (always the newest build):**

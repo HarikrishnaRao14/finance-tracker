@@ -10,6 +10,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -120,7 +121,8 @@ class ScreenshotTest {
         step("period_menu") {
             click("This Pay Cycle")
             compose.waitForIdle()
-            save("03b_period_menu", compose.onRoot())
+            // The open menu is a second window: capture the whole screen's first root plus the menu itself.
+            save("03b_period_menu", compose.onAllNodes(androidx.compose.ui.test.isRoot()).onLast())
             back() // close the menu
         }
 
@@ -145,7 +147,7 @@ class ScreenshotTest {
         }
 
         step("analysis") { tab("analysis"); waitForText("Where your money went"); save("08_analysis", compose.onRoot()) }
-        step("analysis_paidfrom") { pageDown(); save("08b_analysis_paid_from", compose.onRoot()) }
+        step("analysis_paidfrom") { scrollTo("Paid from"); save("08b_analysis_paid_from", compose.onRoot()) }
         step("analysis_budget") { pageDown(2); save("09_analysis_budget", compose.onRoot()) }
 
         step("bills") { tab("bills"); waitForText("Internet"); save("10_bills", compose.onRoot()) }
@@ -157,7 +159,7 @@ class ScreenshotTest {
             waitForText("Your name")
             save("11_settings", compose.onRoot())
         }
-        step("settings_paycycle") { pageDown(); save("11b_settings_paycycle", compose.onRoot()) }
+        step("settings_paycycle") { scrollTo("When does your salary come?"); save("11b_settings_paycycle", compose.onRoot()) }
         step("settings_accounts") { pageDown(2); save("12_settings_accounts", compose.onRoot()) }
         step("sms_activity") {
             scrollTo("SMS activity: what happened")

@@ -149,7 +149,7 @@ jobs:
           cp apk/*.apk dist/arthix.apk
           # The app reads this file on every open to decide whether an update is available.
           NOTES="${NOTES#Release: }" # the marker is for CI, not for the update banner
-          jq -n --argjson code "$RUN" --arg name "0.2.$RUN" --arg notes "$NOTES" \
+          jq -n --argjson code "$RUN" --arg name "0.3.$RUN" --arg notes "$NOTES" \
             --arg apk "https://github.com/$REPO/releases/latest/download/arthix.apk" \
             '{versionCode: $code, versionName: $name, notes: $notes, apk: $apk}' > dist/version.json
           cat dist/version.json
@@ -158,7 +158,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Arthix 0.2.${{ github.run_number }}
+          name: Arthix 0.3.${{ github.run_number }}
           body: ${{ github.event.head_commit.message }}
           files: |
             dist/arthix.apk
