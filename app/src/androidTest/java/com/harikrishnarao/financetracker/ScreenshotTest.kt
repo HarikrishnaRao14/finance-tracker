@@ -119,11 +119,11 @@ class ScreenshotTest {
         step("home") { waitForText("CASH FLOW"); save("02_home", compose.onRoot()) }
         step("home_bottom") { pageDown(); save("03_home_recent", compose.onRoot()); pageUp() }
         step("period_menu") {
+            // Open the period menu, check it lists the periods, then pick "This Pay Cycle" to close it.
             click("This Pay Cycle")
+            waitForText("Last 3 Months")
+            compose.onAllNodesWithText("This Pay Cycle").onLast().performClick()
             compose.waitForIdle()
-            // The open menu is a second window: capture the whole screen's first root plus the menu itself.
-            save("03b_period_menu", compose.onAllNodes(androidx.compose.ui.test.isRoot()).onLast())
-            back() // close the menu
         }
 
         step("spends") { tab("spends"); waitForText("Sync now"); save("04_spends", compose.onRoot()) }

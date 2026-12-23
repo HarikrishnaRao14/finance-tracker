@@ -33,11 +33,23 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # Robolectric downloads a big Android jar from Maven Central for the database and pipeline tests.
+      # Keep it between runs so a busy Maven Central (HTTP 429) can't fail the build.
+      - name: Cache Robolectric Android jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-android-all-
+
       - name: Unit tests, lint and debug APK
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --console=plain testDebugUnitTest lintDebug assembleDebug 2>&1 | tee build.log
+          # One retry, only for network trouble while downloading test jars.
+          ./gradlew --no-daemon --console=plain testDebugUnitTest lintDebug assembleDebug 2>&1 | tee build.log \
+            || { grep -q "response code: 429\|Failed to fetch maven artifact" build.log && sleep 60 && \
+                 ./gradlew --no-daemon --console=plain testDebugUnitTest lintDebug assembleDebug 2>&1 | tee build.log; }
 
       # Turns the important lines of a failed build into annotations, which can be read
       # through the GitHub API even when the full log download is not available.
