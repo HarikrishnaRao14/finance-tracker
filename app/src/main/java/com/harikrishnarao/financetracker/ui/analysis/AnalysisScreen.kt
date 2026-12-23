@@ -44,7 +44,13 @@ import com.harikrishnarao.financetracker.ui.AppViewModelFactory
 import com.harikrishnarao.financetracker.ui.Card
 import com.harikrishnarao.financetracker.ui.CategoryTile
 import com.harikrishnarao.financetracker.ui.Format
-import com.harikrishnarao.financetracker.ui.MonthSwitcher
+import com.harikrishnarao.financetracker.ui.PeriodSwitcher
+import com.harikrishnarao.financetracker.ui.Pill
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import com.harikrishnarao.financetracker.ui.Notice
 import com.harikrishnarao.financetracker.ui.Progress
 import com.harikrishnarao.financetracker.ui.RowsDivider
@@ -72,7 +78,18 @@ fun AnalysisScreen() {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { ScreenTitle("Analysis") }
-                MonthSwitcher(s.month, vm::previousMonth, vm::nextMonth)
+                PeriodSwitcher(s.periodLabel, s.canNext, { vm.previousPeriod() }, { vm.nextPeriod() })
+            }
+        }
+        // Account filter: the whole analysis for one account, card or cash.
+        item {
+            var open by remember { mutableStateOf(false) }
+            Box {
+                Pill(s.account.label, Modifier.fillMaxWidth(), selected = s.account.key != null,
+                    trailing = { Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp)) }) { open = true }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    s.accounts.forEach { a -> DropdownMenuItem(text = { Text(a.label) }, onClick = { vm.setAccount(a); open = false }) }
+                }
             }
         }
 
@@ -88,8 +105,8 @@ fun AnalysisScreen() {
                         Spacer(Modifier.width(18.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Spent", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(Format.money(s.totalSpent), style = MaterialTheme.typography.headlineSmall, color = fc.spending)
-                            Text("Income ${Format.money(s.income)}", style = MaterialTheme.typography.bodySmall, color = fc.income)
+                            Text(Format.rupees(s.totalSpent), style = MaterialTheme.typography.headlineSmall, color = fc.spending)
+                            Text("Income ${Format.rupees(s.income)}", style = MaterialTheme.typography.bodySmall, color = fc.income)
                         }
                     }
                     s.byCategory.forEach { (cat, amount) ->
@@ -103,7 +120,35 @@ fun AnalysisScreen() {
                                     Text("${Format.money(amount)} · ${(share * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
                                 }
                                 Progress(share, color = cat.color())
+                                val src = s.categorySources[cat].orEmpty()
+                                if (src.isNotEmpty() && s.account.key == null) {
+                                    Text(
+                                        src.take(3).joinToString(" · ") { "${it.label} ${Format.rupees(it.amount)}" },
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Paid from: how much went out of each account, the credit card and cash.
+        if (s.account.key == null && s.paidFrom.isNotEmpty()) {
+            item {
+                val total = s.paidFrom.sumOf { it.amount }.coerceAtLeast(1)
+                val colors = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary, fc.spending, fc.income, fc.warnText)
+                Card {
+                    SectionLabel("Paid from")
+                    s.paidFrom.forEachIndexed { i, src ->
+                        val share = src.amount.toFloat() / total
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row {
+                                Text(src.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text("${Format.rupees(src.amount)} · ${(share * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Progress(share, color = colors[i % colors.size])
                         }
                     }
                 }
@@ -185,15 +230,15 @@ fun AnalysisScreen() {
         }
 
         item {
-            val today = LocalDate.now()
-            val days = YearMonth.now().lengthOfMonth()
+            val day = s.budgetDay
+            val days = s.budgetDays
             Card {
-                SectionLabel("This month's limits (tap to change)")
+                SectionLabel("${s.budgetTitle} (tap to change)")
                 Category.budgetable.forEachIndexed { i, cat ->
                     if (i > 0) RowsDivider()
                     val limit = s.limits[cat] ?: 0
                     val spent = s.spentThisMonth[cat] ?: 0
-                    val pace = BudgetEngine.pace(spent, limit, today.dayOfMonth, days)
+                    val pace = BudgetEngine.pace(spent, limit, day, days)
                     Column(Modifier.fillMaxWidth().clickable { editLimit = cat }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth()) {
                             Text(cat.label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)

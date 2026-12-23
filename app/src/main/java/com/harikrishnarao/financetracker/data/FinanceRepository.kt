@@ -6,6 +6,7 @@ import com.harikrishnarao.financetracker.domain.Category
 import com.harikrishnarao.financetracker.domain.Deduper
 import com.harikrishnarao.financetracker.domain.DupVerdict
 import com.harikrishnarao.financetracker.domain.Paise
+import com.harikrishnarao.financetracker.domain.OwnName
 import com.harikrishnarao.financetracker.domain.TransferMatcher
 import com.harikrishnarao.financetracker.domain.TxnCandidate
 import com.harikrishnarao.financetracker.domain.TxnSource
@@ -111,6 +112,7 @@ class FinanceRepository(
             val inbox = smsReader.readInbox(since) // read outside the DB transaction
             val tracked = db.senders().all().filter { it.tracked }.associateBy { it.code }
             val rules = db.rules().all().associate { it.merchantKey to it.category }
+            val ownName = s.bankName
             val removed = logDao.removedIds().toHashSet()
             val imported = txDao.importedSmsIds().toHashSet()
 
@@ -149,7 +151,7 @@ class FinanceRepository(
                             val id = txDao.insert(
                                 TransactionEntity(
                                     amount = p.amount, type = p.type,
-                                    category = Categorizer.categorise(p.merchant, p.type, p.isRefund, rules),
+                                    category = categoryFor(p.merchant, p.type, p.isRefund, rules, ownName),
                                     merchant = p.merchant, accountLast4 = p.accountLast4, bankName = sender.bankName,
                                     senderCode = code, refNo = p.refNo, timestamp = sms.date, source = TxnSource.SMS,
                                     isRefund = p.isRefund, smsId = sms.id, isCard = p.isCard, channel = p.channel,
@@ -283,6 +285,34 @@ class FinanceRepository(
     }
 
     fun observeAccounts() = db.accounts().observeAll()
+    /** Your own rule first, then "it's your own name" (own transfer), then the usual keywords. */
+    private fun categoryFor(merchant: String?, type: TxnType, refund: Boolean, rules: Map<String, Category>, ownName: String): Category {
+        val key = Categorizer.merchantKey(merchant)
+        if (key != null && rules.containsKey(key)) return rules.getValue(key)
+        if (OwnName.matches(merchant, ownName)) return Category.TRANSFER
+        return Categorizer.categorise(merchant, type, refund, rules)
+    }
+
+    /**
+     * Saves the name on your bank accounts and marks past payments to/from that name as own
+     * transfers, unless you already chose a category for that payee yourself.
+     * Returns how many transactions changed.
+     */
+    suspend fun setBankAccountName(name: String): Int {
+        settings.setBankName(name)
+        if (name.isBlank()) return 0
+        val ruled = db.rules().all().map { it.merchantKey }.toSet()
+        val ids = txDao.allWithMerchant()
+            .filter { it.category != Category.TRANSFER && Categorizer.merchantKey(it.merchant) !in ruled && OwnName.matches(it.merchant, name) }
+            .map { it.id }
+        if (ids.isNotEmpty()) txDao.setCategory(ids, Category.TRANSFER)
+        return ids.size
+    }
+
+    /** "My balance right now is X" (bank account) or "I owe X" (card). Null clears it. */
+    suspend fun setAccountBalance(key: String, amount: Paise?) =
+        db.accounts().setAnchor(key, amount, amount?.let { System.currentTimeMillis() })
+
     suspend fun renameAccount(key: String, nickname: String) = db.accounts().rename(key, nickname.trim().take(30).ifBlank { null })
     suspend fun setAccountIsCard(key: String, isCard: Boolean) = db.accounts().setCard(key, isCard)
 

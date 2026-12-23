@@ -19,6 +19,15 @@ object Format {
         return f.format(p / 100.0)
     }
 
+    /** Whole rupees for big headline numbers: ₹72,972 (rounded). */
+    fun rupees(p: Paise): String {
+        val f = NumberFormat.getCurrencyInstance(india)
+        f.maximumFractionDigits = 0
+        f.minimumFractionDigits = 0
+        val r = Math.round(kotlin.math.abs(p) / 100.0)
+        return (if (p < 0 && r > 0) "−" else "") + f.format(r)
+    }
+
     private val timeFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
     private val dayFmt = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
     private val fullFmt = DateTimeFormatter.ofPattern("d MMM, h:mm a", Locale.ENGLISH)

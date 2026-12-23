@@ -24,6 +24,9 @@ import com.harikrishnarao.financetracker.domain.FrequentPayee
 import com.harikrishnarao.financetracker.domain.Paise
 import com.harikrishnarao.financetracker.domain.PayeeInsights
 import com.harikrishnarao.financetracker.domain.Cycle
+import com.harikrishnarao.financetracker.domain.BalTxn
+import com.harikrishnarao.financetracker.domain.Balances
+import com.harikrishnarao.financetracker.domain.ManualAnchor
 import com.harikrishnarao.financetracker.domain.PayCycle
 import com.harikrishnarao.financetracker.domain.PayCycleConfig
 import com.harikrishnarao.financetracker.domain.PayRule
@@ -126,6 +129,39 @@ enum class Period(val label: String) {
 
 data class ChecklistItem(val id: String, val title: String, val done: Boolean)
 
+/** One account on the "Your money" card. */
+data class AccountMoney(
+    val key: String,
+    val label: String,
+    val isCard: Boolean,
+    /** Bank account: balance now. Card: amount owed now. Null = not known yet. */
+    val now: Paise?,
+    /** Same, at the start of the period shown (salary day for a pay cycle). */
+    val opening: Paise?,
+    val note: String,
+)
+
+/** Turns all transactions + accounts into running balances (see [Balances]). */
+fun accountMoney(all: List<TransactionEntity>, accounts: List<AccountEntity>, periodStart: Long, periodEnd: Long): List<AccountMoney> {
+    val now = System.currentTimeMillis()
+    val byAccount = all.filter { it.counts }.groupBy { it.accountKey }
+    return accounts.map { a ->
+        val txns = byAccount[a.key].orEmpty().map { BalTxn(it.id, it.type, it.amount, it.timestamp, it.balance) }
+        val manual = if (a.anchorBalance != null && a.anchorAt != null) ManualAnchor(a.anchorBalance, a.anchorAt) else null
+        val bal = Balances.current(txns, a.isCard, manual)
+        val shown = bal?.let { if (periodEnd < now) Balances.at(periodEnd, it.amount, txns, a.isCard) else it.amount }
+        val label = a.nickname?.takeIf { it.isNotBlank() } ?: "${shortBank(a.bankName)} ${if (a.isCard) "Credit card" else "A/c"} ··${a.last4}"
+        val note = when {
+            bal == null && a.isCard -> "Tap to enter what you owe now"
+            bal == null -> "Tap to enter today's balance (ICICI UPI SMS don't show it)"
+            bal.fromSms && bal.txnsAfterAnchor == 0 -> "As per bank SMS, ${Format.dateTime(bal.asOf)}"
+            bal.fromSms -> "Bank SMS balance + ${bal.txnsAfterAnchor} later transaction(s)"
+            else -> "From the amount you entered + ${bal.txnsAfterAnchor} transaction(s) since"
+        }
+        AccountMoney(a.key, label, a.isCard, shown, bal?.let { Balances.at(periodStart, it.amount, txns, a.isCard) }, note)
+    }
+}
+
 class HomeViewModel(private val repo: FinanceRepository, private val store: SettingsStore, private val appContext: Context) : ViewModel() {
     data class State(
         val name: String = "",
@@ -134,91 +170,101 @@ class HomeViewModel(private val repo: FinanceRepository, private val store: Sett
         val income: Paise = 0,
         val budget: Paise = 0,
         val budgetSpent: Paise = 0,
+        val budgetLabel: String = "Budget this month",
         val recent: List<UiTxn> = emptyList(),
         val syncText: String? = null,
         val checklist: List<ChecklistItem> = emptyList(),
         val showChecklist: Boolean = false,
         val toReview: Int = 0,
         val payCycleSet: Boolean = false,
-        /** Shown under the cash flow title for the pay cycle, e.g. "30 Oct – 29 Nov". */
-        val cycleRange: String? = null,
+        /** e.g. "30 Nov – 30 Dec" for a pay cycle. */
+        val rangeLabel: String? = null,
         val daysToSalary: Long? = null,
         val nextPayday: String? = null,
+        val money: List<AccountMoney> = emptyList(),
     ) {
         val net: Paise get() = income - spending
         /** What can be spent per day until the next salary and still end at zero. */
         val perDay: Paise? get() = daysToSalary?.takeIf { it > 0 && net > 0 }?.let { net / it }
+        private val banks get() = money.filter { !it.isCard && it.now != null }
+        /** Total in bank accounts whose balance is known (null if none known). */
+        val bankNow: Paise? get() = banks.takeIf { it.isNotEmpty() }?.sumOf { it.now!! }
+        val bankOpening: Paise? get() = banks.takeIf { it.isNotEmpty() }?.sumOf { it.opening ?: it.now!! }
+        val cardOwed: Paise? get() = money.filter { it.isCard && it.now != null }.takeIf { it.isNotEmpty() }?.sumOf { it.now!! }
     }
 
     /** null = automatic: the pay cycle when one is set, otherwise this month. */
     private val period = MutableStateFlow<Period?>(null)
     private val batteryOk = MutableStateFlow(isBatteryUnrestricted())
 
+    private val zone get() = java.time.ZoneId.systemDefault()
+    private fun ms(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
+
     private fun range(p: Period, cycle: Cycle?): Pair<Long, Long> {
         val now = YearMonth.now()
-        val zone = java.time.ZoneId.systemDefault()
         return when (p) {
-            Period.PAY_CYCLE -> if (cycle == null) range(Period.THIS_MONTH, null) else
-                cycle.start.atStartOfDay(zone).toInstant().toEpochMilli() to cycle.nextPayday.atStartOfDay(zone).toInstant().toEpochMilli()
+            Period.PAY_CYCLE -> if (cycle == null) range(Period.THIS_MONTH, null) else ms(cycle.start) to ms(cycle.nextPayday)
             Period.THIS_MONTH -> repo.startOf(now) to repo.startOf(now.plusMonths(1))
             Period.LAST_MONTH -> repo.startOf(now.minusMonths(1)) to repo.startOf(now)
             Period.LAST_3_MONTHS -> repo.startOf(now.minusMonths(2)) to repo.startOf(now.plusMonths(1))
         }
     }
 
-    private data class Extra(val limits: Map<Category, Paise>, val billCount: Int, val namedAccounts: Boolean, val payees: List<FrequentPayee>)
+    private data class Extra(val limits: Map<Category, Paise>, val billCount: Int, val accounts: List<AccountEntity>, val payees: List<FrequentPayee>)
 
     private val extra: Flow<Extra> = combine(repo.observeLimits(), repo.observeBills(), repo.observeAccounts(), frequentPayees(repo)) { l, b, a, p ->
-        Extra(l.associate { it.category to it.limit }, b.size, a.any { !it.nickname.isNullOrBlank() }, p)
+        Extra(l.associate { it.category to it.limit }, b.size, a, p)
     }
 
-    private val thisMonth = repo.observeMonth(YearMonth.now())
-
-    @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<State> = combine(
-        combine(period, store.settings.map { it.payCycle }.distinctUntilChanged()) { p, cfg -> p to cfg }
-            .flatMapLatest { (chosen, cfg) ->
-                val cycle = PayCycle.current(LocalDate.now(), cfg)
-                val p = chosen ?: if (cycle != null) Period.PAY_CYCLE else Period.THIS_MONTH
-                range(p, cycle).let { (a, b) -> repo.observeBetween(a, b) }.map { PeriodData(p, cycle, it) }
-            },
-        thisMonth,
+        combine(period, batteryOk) { p, ok -> p to ok },
+        repo.observeSince(0L),
         store.settings,
-        combine(extra, batteryOk) { e, ok -> e to ok },
+        extra,
         lookups(repo),
-    ) { (p, cycle, txns), monthTxns, s, (e, battery), look ->
-        val spend = spendByCategory(txns).values.sum()
-        val reviewCount = monthTxns.count { it.possibleDuplicate || it.category == Category.UNCATEGORISED }
+    ) { (chosen, battery), all, s, e, look ->
+        val today = LocalDate.now()
+        val cycle = PayCycle.current(today, s.payCycle)
+        val p = chosen ?: if (cycle != null) Period.PAY_CYCLE else Period.THIS_MONTH
+        val (from, to) = range(p, cycle)
+        val txns = all.filter { it.timestamp in from until to }
+        // The budget always follows the current pay cycle when one is set, otherwise the month.
+        val (bFrom, bTo) = range(if (cycle != null) Period.PAY_CYCLE else Period.THIS_MONTH, cycle)
+        val budgetTxns = all.filter { it.timestamp in bFrom until bTo }
+        val money = accountMoney(all, e.accounts, from, to)
         val checklist = listOf(
             ChecklistItem("paycycle", "Set your salary date (pay cycle)", s.payCycle.isSet),
-            ChecklistItem("budget", "Set your budget for this month", e.limits.isNotEmpty()),
+            ChecklistItem("balances", "Enter your account balances", money.none { it.now == null }),
+            ChecklistItem("ownname", "Add the name on your bank account", s.bankName.isNotBlank()),
+            ChecklistItem("budget", "Set your budget", e.limits.isNotEmpty()),
             ChecklistItem("bills", "Add recurring bills", e.billCount > 0),
-            ChecklistItem("accounts", "Name your accounts", e.namedAccounts),
             ChecklistItem("payees", "Sort your frequent payees", e.payees.none { it.needsAttention }),
             ChecklistItem("battery", "Allow background SMS check", battery || !s.smsEnabled),
         )
+        val isCycle = p == Period.PAY_CYCLE && cycle != null
         State(
             name = s.userName,
             period = p,
-            spending = spend,
+            spending = spendByCategory(txns).values.sum(),
             income = incomeOf(txns),
             budget = e.limits.values.sum(),
-            budgetSpent = spendByCategory(monthTxns).values.sum(),
+            budgetSpent = spendByCategory(budgetTxns).values.sum(),
+            budgetLabel = if (cycle != null) "Budget this pay cycle" else "Budget this month",
             recent = txns.take(8).map { it.toUi(look.payeeNames, look.accounts) },
             syncText = syncText(s),
             checklist = checklist,
             showChecklist = !s.checklistDismissed && checklist.any { !it.done },
-            toReview = reviewCount,
+            toReview = txns.count { it.possibleDuplicate || it.category == Category.UNCATEGORISED },
             payCycleSet = cycle != null,
-            cycleRange = if (p == Period.PAY_CYCLE && cycle != null) "${Format.dayMonth(cycle.start)} – ${Format.dayMonth(cycle.lastDay)}" else null,
-            daysToSalary = if (p == Period.PAY_CYCLE) cycle?.daysLeft(LocalDate.now()) else null,
-            nextPayday = if (p == Period.PAY_CYCLE) cycle?.nextPayday?.let(Format::weekdayDayMonth) else null,
+            rangeLabel = if (isCycle) "${Format.dayMonth(cycle!!.start)} – ${Format.dayMonth(cycle.lastDay)}" else null,
+            daysToSalary = if (isCycle) cycle!!.daysLeft(today) else null,
+            nextPayday = if (isCycle) Format.weekdayDayMonth(cycle!!.nextPayday) else null,
+            money = money,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), State())
 
-    private data class PeriodData(val period: Period, val cycle: Cycle?, val txns: List<TransactionEntity>)
-
     fun setPeriod(p: Period) { period.value = p }
+    fun setBalance(key: String, amount: Paise?) = viewModelScope.launch { repo.setAccountBalance(key, amount) }
     fun dismissChecklist() = viewModelScope.launch { store.setChecklistDismissed(true) }
     fun refreshBattery() { batteryOk.value = isBatteryUnrestricted() }
 
@@ -395,45 +441,117 @@ private fun <T, R> Flow<T>.flatMapLatestDistinct(transform: (T) -> Flow<R>): Flo
 // ---------------- Analysis (spending breakdown + smart budget) ----------------
 
 class AnalysisViewModel(private val repo: FinanceRepository, private val store: SettingsStore) : ViewModel() {
+    /** Spend from one account or card in a category (or overall). */
+    data class Source(val label: String, val amount: Paise)
+
     data class State(
-        val month: YearMonth = YearMonth.now(),
+        val periodLabel: String = "",
+        val canNext: Boolean = false,
+        val isPayCycle: Boolean = false,
+        val account: AccountChoice = AccountChoice.ALL,
+        val accounts: List<AccountChoice> = listOf(AccountChoice.ALL),
         val byCategory: List<Pair<Category, Paise>> = emptyList(),
+        /** For each category, where the money came from (largest first). */
+        val categorySources: Map<Category, List<Source>> = emptyMap(),
+        /** Overall: how much was paid from each account, card and cash. */
+        val paidFrom: List<Source> = emptyList(),
         val totalSpent: Paise = 0,
         val income: Paise = 0,
         val topPayees: List<FrequentPayee> = emptyList(),
         val suggestion: BudgetSuggestion? = null,
         val limits: Map<Category, Paise> = emptyMap(),
         val spentThisMonth: Map<Category, Paise> = emptyMap(),
+        /** For budget pace: days gone and total days of the current budget period. */
+        val budgetDay: Int = 1,
+        val budgetDays: Int = 30,
+        val budgetTitle: String = "This month's limits",
     )
 
-    private val month = MutableStateFlow(YearMonth.now())
+    /** Any day inside the period being shown; moving it moves the whole period. */
+    private val anchor = MutableStateFlow(LocalDate.now())
+    private val account = MutableStateFlow(AccountChoice.ALL)
     private val suggestion = MutableStateFlow<BudgetSuggestion?>(null)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    private val zone get() = java.time.ZoneId.systemDefault()
+    private fun ms(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
+
+    /** Period containing [day]: its pay cycle when one is set, otherwise its calendar month. */
+    private fun periodOf(day: LocalDate, cfg: PayCycleConfig): Pair<LocalDate, LocalDate> {
+        val c = PayCycle.current(day, cfg)
+        if (c != null) return c.start to c.nextPayday
+        val m = YearMonth.from(day)
+        return m.atDay(1) to m.plusMonths(1).atDay(1)
+    }
+
     val state: StateFlow<State> = combine(
-        month.flatMapLatest { m -> repo.observeMonth(m).map { m to it } },
-        repo.observeMonth(YearMonth.now()),
-        repo.observeLimits(),
-        suggestion,
-        frequentPayees(repo),
-    ) { (m, txns), current, limits, sug, payees ->
+        combine(anchor, account, suggestion) { a, acc, sug -> Triple(a, acc, sug) },
+        repo.observeSince(0L),
+        store.settings.map { it.payCycle }.distinctUntilChanged(),
+        combine(repo.observeLimits(), frequentPayees(repo)) { l, p -> l to p },
+        lookups(repo),
+    ) { (day, acc, sug), all, cfg, (limits, payees), look ->
+        val today = LocalDate.now()
+        val (start, end) = periodOf(day, cfg)
+        val inPeriod = all.filter { it.timestamp >= ms(start) && it.timestamp < ms(end) }
+        val txns = when (acc.key) {
+            null -> inPeriod
+            AccountChoice.CASH.key -> inPeriod.filter { it.source == TxnSource.MANUAL }
+            else -> inPeriod.filter { it.accountKey == acc.key }
+        }
         val byCat = spendByCategory(txns)
+
+        fun sourceOf(t: TransactionEntity) = t.toUi(look.payeeNames, look.accounts).accountLabel ?: "Other"
+        val spends = txns.filter { it.counts && it.category.isExpense && it.type == TxnType.DEBIT }
+        val sources = spends.groupBy { it.category }.mapValues { (_, l) ->
+            l.groupBy(::sourceOf).map { (k, v) -> Source(k, v.sumOf { it.amount }) }.sortedByDescending { it.amount }
+        }
+        val paidFrom = spends.groupBy(::sourceOf).map { (k, v) -> Source(k, v.sumOf { it.amount }) }.sortedByDescending { it.amount }
+
+        val (bStart, bEnd) = periodOf(today, cfg)
+        val budgetTxns = all.filter { it.timestamp >= ms(bStart) && it.timestamp < ms(bEnd) }
+        val isCycle = cfg.isSet
+        val label = if (isCycle) "${Format.dayMonth(start)} – ${Format.dayMonth(end.minusDays(1))}"
+            else YearMonth.from(start).format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.ENGLISH))
+
         State(
-            month = m,
+            periodLabel = label,
+            canNext = end <= today,
+            isPayCycle = isCycle,
+            account = acc,
+            accounts = buildList {
+                add(AccountChoice.ALL)
+                look.accounts.values.forEach { a ->
+                    add(AccountChoice(a.key, a.nickname?.takeIf { it.isNotBlank() }
+                        ?: "${shortBank(a.bankName)} ${if (a.isCard) "Credit card" else "A/c"} ··${a.last4}", a.isCard))
+                }
+                add(AccountChoice.CASH)
+            },
             byCategory = byCat.entries.sortedByDescending { it.value }.map { it.key to it.value },
+            categorySources = sources,
+            paidFrom = paidFrom,
             totalSpent = byCat.values.sum(),
             income = incomeOf(txns),
             topPayees = payees.sortedByDescending { it.totalAmount }.take(5),
             suggestion = sug,
             limits = limits.associate { it.category to it.limit },
-            spentThisMonth = spendByCategory(current),
+            spentThisMonth = spendByCategory(budgetTxns),
+            budgetDay = (java.time.temporal.ChronoUnit.DAYS.between(bStart, today) + 1).toInt(),
+            budgetDays = java.time.temporal.ChronoUnit.DAYS.between(bStart, bEnd).toInt().coerceAtLeast(1),
+            budgetTitle = if (isCycle) "This pay cycle's limits" else "This month's limits",
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), State())
 
-    init { refresh() }
+    fun previousPeriod() = viewModelScope.launch {
+        val cfg = store.current().payCycle
+        anchor.update { d -> periodOf(d, cfg).first.minusDays(1) }
+    }
+    fun nextPeriod() = viewModelScope.launch {
+        val cfg = store.current().payCycle
+        anchor.update { d -> periodOf(d, cfg).second.let { if (it <= LocalDate.now()) it else d } }
+    }
+    fun setAccount(a: AccountChoice) { account.value = a }
 
-    fun previousMonth() = month.update { it.minusMonths(1) }
-    fun nextMonth() = month.update { if (it < YearMonth.now()) it.plusMonths(1) else it }
+    init { refresh() }
 
     fun refresh() = viewModelScope.launch {
         val now = YearMonth.now()
@@ -498,6 +616,14 @@ class SettingsViewModel(private val repo: FinanceRepository, private val store: 
     fun setPayRule(rule: PayRule, day: Int) = viewModelScope.launch { store.setPayRule(rule, day); store.setActualPayday(null) }
     fun setActualPayday(day: LocalDate?) = viewModelScope.launch { store.setActualPayday(day) }
     fun setName(n: String) = viewModelScope.launch { store.setUserName(n) }
+    fun setAccountBalance(a: AccountEntity, amount: Paise?) = viewModelScope.launch { repo.setAccountBalance(a.key, amount) }
+
+    /** Saves the name on your bank account and marks earlier transfers to that name as own transfers. */
+    fun setBankName(n: String) = viewModelScope.launch {
+        val changed = repo.setBankAccountName(n)
+        _busy.value = if (changed > 0) "Marked $changed earlier payment(s) to your own name as own transfers." else null
+        if (changed > 0) { kotlinx.coroutines.delay(4000); _busy.value = null }
+    }
     fun setSenderTracked(s: TrackedSender, on: Boolean) = viewModelScope.launch { repo.setSenderTracked(s, on) }
     fun renameAccount(a: AccountEntity, name: String) = viewModelScope.launch { repo.renameAccount(a.key, name) }
     fun setAccountIsCard(a: AccountEntity, isCard: Boolean) = viewModelScope.launch { repo.setAccountIsCard(a.key, isCard) }

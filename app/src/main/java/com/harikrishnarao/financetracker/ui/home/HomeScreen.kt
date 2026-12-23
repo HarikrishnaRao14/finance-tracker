@@ -67,6 +67,9 @@ import com.harikrishnarao.financetracker.ui.Routes
 import com.harikrishnarao.financetracker.ui.RowsDivider
 import com.harikrishnarao.financetracker.ui.TxnRow
 import com.harikrishnarao.financetracker.ui.theme.AmountStyle
+import com.harikrishnarao.financetracker.ui.FitText
+import com.harikrishnarao.financetracker.ui.analysis.AmountDialog
+import androidx.compose.ui.text.style.TextAlign
 import com.harikrishnarao.financetracker.ui.theme.LocalFinanceColors
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -75,6 +78,15 @@ fun HomeScreen(onSeeAll: () -> Unit, onSearch: () -> Unit, onOpen: (String) -> U
     val vm: HomeViewModel = viewModel(factory = AppViewModelFactory)
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var editing by remember { mutableStateOf<com.harikrishnarao.financetracker.ui.AccountMoney?>(null) }
+    editing?.let { m ->
+        AmountDialog(
+            title = if (m.isCard) "${m.label}: amount you owe now (0 if nothing)" else "${m.label}: balance right now",
+            initial = m.now,
+            allowZero = true,
+            onDismiss = { editing = null },
+        ) { vm.setBalance(m.key, it); editing = null }
+    }
     LifecycleResumeEffect(Unit) {
         vm.refreshBattery() // user may come back from the battery settings screen
         onPauseOrDispose { }
@@ -86,13 +98,14 @@ fun HomeScreen(onSeeAll: () -> Unit, onSearch: () -> Unit, onOpen: (String) -> U
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item { Header(s.name, s.syncText, onSettings, onSearch) }
-        item { CashFlowCard(s, vm::setPeriod) }
+        item { CashFlowCard(s, vm::setPeriod, onSetPayCycle = onSettings) }
+        if (s.money.isNotEmpty()) item { YourMoneyCard(s) { editing = it } }
 
         if (s.budget > 0) {
             item {
                 Card(Modifier.clickable { onOpen(Routes.BUDGET) }) {
                     Row(Modifier.fillMaxWidth()) {
-                        Text("Budget this month", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        Text(s.budgetLabel, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                         Text("${Format.money(s.budgetSpent)} / ${Format.money(s.budget)}", style = MaterialTheme.typography.titleSmall)
                     }
                     Progress(s.budgetSpent.toFloat() / s.budget,
@@ -128,6 +141,8 @@ fun HomeScreen(onSeeAll: () -> Unit, onSearch: () -> Unit, onOpen: (String) -> U
                     onClick = { id ->
                         when (id) {
                             "budget" -> onOpen(Routes.BUDGET)
+                            "paycycle", "ownname" -> onSettings()
+                            "balances" -> Unit // the "Your money" card just above has the Set buttons
                             "bills" -> onOpen(Routes.BILLS)
                             "accounts" -> onSettings()
                             "payees" -> onSeeAll()
@@ -198,7 +213,7 @@ private fun Header(name: String, syncText: String?, onSettings: () -> Unit, onSe
 }
 
 @Composable
-private fun CashFlowCard(s: HomeViewModel.State, onPeriod: (Period) -> Unit) {
+private fun CashFlowCard(s: HomeViewModel.State, onPeriod: (Period) -> Unit, onSetPayCycle: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val fc = LocalFinanceColors.current
     var menu by remember { mutableStateOf(false) }
@@ -214,43 +229,105 @@ private fun CashFlowCard(s: HomeViewModel.State, onPeriod: (Period) -> Unit) {
             .border(BorderStroke(1.dp, fc.cardBorder), RoundedCornerShape(28.dp))
             .padding(22.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("CASH FLOW", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, letterSpacing = 3.sp, color = cs.onSurfaceVariant)
+                Column(Modifier.weight(1f)) {
+                    Text("CASH FLOW", style = MaterialTheme.typography.titleSmall, letterSpacing = 3.sp, color = cs.onSurfaceVariant)
+                    s.rangeLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+                }
                 Box {
                     Pill(s.period.label, trailing = { Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp)) }) { menu = true }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         Period.entries.forEach { p ->
-                            DropdownMenuItem(text = { Text(p.label) }, onClick = { onPeriod(p); menu = false })
+                            if (p == Period.PAY_CYCLE && !s.payCycleSet) {
+                                DropdownMenuItem(text = { Text("Set your pay cycle…") }, onClick = { menu = false; onSetPayCycle() })
+                            } else {
+                                DropdownMenuItem(text = { Text(p.label) }, onClick = { onPeriod(p); menu = false })
+                            }
                         }
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth()) {
+            // Two columns with a gap; each amount shrinks to fit, so they can never collide.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("SPENDING", style = MaterialTheme.typography.labelLarge, letterSpacing = 1.sp, color = fc.spending, fontWeight = FontWeight.SemiBold)
-                    Text(Format.money(s.spending), style = AmountStyle, maxLines = 1)
+                    FitText(Format.rupees(s.spending), AmountStyle, Modifier.fillMaxWidth())
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("INCOME", style = MaterialTheme.typography.labelLarge, letterSpacing = 1.sp, color = fc.income, fontWeight = FontWeight.SemiBold)
-                    Text(Format.money(s.income), style = AmountStyle, maxLines = 1)
+                    FitText(Format.rupees(s.income), AmountStyle, Modifier.fillMaxWidth(), textAlign = TextAlign.End)
                 }
             }
             Surface(shape = RoundedCornerShape(18.dp), color = fc.inset, modifier = Modifier.fillMaxWidth().clickable { explain = !explain }) {
-                Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Net Balance", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant,
                             textDecoration = TextDecoration.Underline)
-                        Text(
-                            (if (s.net < 0) "−" else "") + Format.money(kotlin.math.abs(s.net)),
-                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        FitText(
+                            Format.rupees(s.net),
+                            MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            Modifier.weight(1f),
                             color = if (s.net < 0) fc.spending else cs.onSurface,
+                            textAlign = TextAlign.End,
                         )
                     }
-                    if (explain) {
-                        Text("Income minus spending for ${s.period.label.lowercase()}. Own transfers and possible duplicates are not counted.",
-                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    s.bankNow?.let { now ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("In your bank accounts", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Text("${Format.rupees(s.bankOpening ?: now)} → ${Format.rupees(now)}", style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold)
+                        }
                     }
+                    if (explain) {
+                        Text(
+                            "Net balance = income − spending for this period. Own transfers and possible duplicates are not counted. " +
+                                "\"In your bank accounts\" shows the real balance at the start of the period and now, from your bank's SMS " +
+                                "and the balances you entered.",
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (s.daysToSalary != null) {
+                Text(
+                    buildString {
+                        append("${s.daysToSalary} day${if (s.daysToSalary == 1L) "" else "s"} to salary (${s.nextPayday})")
+                        s.perDay?.let { append(" · about ${Format.rupees(it)}/day to spend") }
+                    },
+                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** Real balances: each bank account and card, tap one to enter or correct its balance. */
+@Composable
+private fun YourMoneyCard(s: HomeViewModel.State, onEdit: (com.harikrishnarao.financetracker.ui.AccountMoney) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val fc = LocalFinanceColors.current
+    Card(padding = 16) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("YOUR MONEY", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, letterSpacing = 3.sp, color = cs.onSurfaceVariant)
+            s.bankNow?.let { Text(Format.rupees(it), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        }
+        s.money.forEachIndexed { i, m ->
+            if (i > 0) RowsDivider()
+            Row(Modifier.fillMaxWidth().clickable { onEdit(m) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(m.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(m.note, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2)
+                }
+                Spacer(Modifier.width(10.dp))
+                when {
+                    m.now == null -> Text("Set", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                    m.isCard -> Column(horizontalAlignment = Alignment.End) {
+                        Text("Owed", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        Text(Format.rupees(m.now ?: 0), style = MaterialTheme.typography.titleMedium, color = if ((m.now ?: 0) > 0) fc.spending else cs.onSurface)
+                    }
+                    else -> Text(Format.rupees(m.now ?: 0), style = MaterialTheme.typography.titleMedium,
+                        color = if ((m.now ?: 0) < 0) fc.spending else cs.onSurface)
                 }
             }
         }
