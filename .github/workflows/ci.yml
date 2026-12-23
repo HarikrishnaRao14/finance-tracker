@@ -2,7 +2,7 @@ name: CI
 
 # build:        unit + pipeline tests, lint, debug APK (every push / PR)
 # ui-screens:   real Android emulator opens every screen and takes screenshots for review
-# release:      only for commits on main marked [release], and only if both jobs passed.
+# release:      only for commits on main whose message starts with "Release: ", and only if both jobs passed.
 #               Publishes the APK as the "latest" GitHub Release, which the app's
 #               in-app updater and the fixed download link use:
 #               https://github.com/HarikrishnaRao14/finance-tracker/releases/latest/download/arthix.apk
@@ -128,7 +128,7 @@ jobs:
 
   release:
     needs: [build, ui-screens]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release: ')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -148,7 +148,7 @@ jobs:
           mkdir -p dist
           cp apk/*.apk dist/arthix.apk
           # The app reads this file on every open to decide whether an update is available.
-          NOTES="${NOTES// \[release\]/}" # the marker is for CI, not for the update banner
+          NOTES="${NOTES#Release: }" # the marker is for CI, not for the update banner
           jq -n --argjson code "$RUN" --arg name "0.2.$RUN" --arg notes "$NOTES" \
             --arg apk "https://github.com/$REPO/releases/latest/download/arthix.apk" \
             '{versionCode: $code, versionName: $name, notes: $notes, apk: $apk}' > dist/version.json

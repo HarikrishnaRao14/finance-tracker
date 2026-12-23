@@ -204,4 +204,31 @@ class SmsPipelineTest {
         assertNotNull(added.transactionId)
         assertEquals(TxnType.DEBIT, db.transactions().byId(added.transactionId!!)!!.type)
     }
+
+    @Test fun `payments to your own name are own transfers, before and after setting the name`() = runBlocking {
+        add("AX-ICICIB", "ICICI Bank Acct XX719 debited for Rs 7000.00 on 05-Nov-26; ALLUR HARIKRISH credited. UPI:531100000077.", t0)
+        repo.syncSms()
+        assertEquals(Category.UNCATEGORISED, all().single().category)
+        assertEquals(7_000_00L, spendByCategory(all()).values.sum()) // counted as spending: the bug
+
+        // Setting the name fixes the old one...
+        assertEquals(1, repo.setBankAccountName("Allur Harikrishna Rao"))
+        assertEquals(Category.TRANSFER, all().single().category)
+        assertEquals(0L, spendByCategory(all()).values.sum())
+
+        // ...and new ones are sorted straight away.
+        add("AX-ICICIB", "ICICI Bank Acct XX719 debited for Rs 6000.00 on 06-Nov-26; ALLUR HARIKRISH credited. UPI:531100000078.", t0 + 60 * min)
+        repo.syncSms()
+        assertTrue(all().all { it.category == Category.TRANSFER })
+    }
+
+    @Test fun `your own rule beats the own-name guess`() = runBlocking {
+        settings.setBankName("Allur Harikrishna Rao")
+        add("AX-ICICIB", "ICICI Bank Acct XX719 debited for Rs 500.00 on 05-Nov-26; ALLUR HARIKRISH credited. UPI:531100000079.", t0)
+        repo.syncSms()
+        repo.recategorise(all().single(), Category.OTHER, applyToMerchant = true)
+        add("AX-ICICIB", "ICICI Bank Acct XX719 debited for Rs 600.00 on 06-Nov-26; ALLUR HARIKRISH credited. UPI:531100000080.", t0 + 60 * min)
+        repo.syncSms()
+        assertTrue(all().all { it.category == Category.OTHER })
+    }
 }

@@ -26,6 +26,8 @@ enum class AppTheme(val label: String, val description: String) {
 data class Settings(
     val theme: AppTheme = AppTheme.COBALT,
     val userName: String = "",
+    /** Name printed on your bank accounts, used to spot transfers to your own accounts. */
+    val bankName: String = "",
     val onboardingDone: Boolean = false,
     val smsEnabled: Boolean = false,
     val parserVersion: Int = 0,
@@ -49,6 +51,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     private object K {
         val theme = stringPreferencesKey("theme")
         val name = stringPreferencesKey("user_name")
+        val bankName = stringPreferencesKey("bank_account_name")
         val onboarding = booleanPreferencesKey("onboarding_done")
         val smsEnabled = booleanPreferencesKey("sms_enabled")
         val parserVersion = intPreferencesKey("parser_version")
@@ -71,6 +74,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     private fun Preferences.toSettings() = Settings(
         theme = AppTheme.entries.firstOrNull { it.name == this[K.theme] } ?: AppTheme.COBALT,
         userName = this[K.name] ?: "",
+        bankName = this[K.bankName] ?: "",
         onboardingDone = this[K.onboarding] ?: false,
         smsEnabled = this[K.smsEnabled] ?: false,
         parserVersion = this[K.parserVersion] ?: 0,
@@ -90,6 +94,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
 
     suspend fun setTheme(theme: AppTheme) = store.edit { it[K.theme] = theme.name }
     suspend fun setUserName(name: String) = store.edit { it[K.name] = name.trim().take(30) }
+    suspend fun setBankName(name: String) = store.edit { it[K.bankName] = name.trim().take(60) }
     suspend fun setOnboardingDone(smsEnabled: Boolean) = store.edit {
         it[K.onboarding] = true
         it[K.smsEnabled] = smsEnabled

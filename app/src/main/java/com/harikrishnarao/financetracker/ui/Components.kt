@@ -27,9 +27,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
@@ -205,3 +208,47 @@ fun TxnRow(u: UiTxn, showDate: Boolean = true, onClick: (() -> Unit)? = null) {
 
 @Composable
 fun RowsDivider() = HorizontalDivider(color = LocalFinanceColors.current.cardBorder)
+
+/**
+ * One line of text that shrinks until it fits its width, so big amounts never run into each
+ * other or get cut (the "₹72,971.89₹81,024.7" bug). Hidden until it fits, so it never flickers.
+ */
+@Composable
+fun FitText(
+    text: String,
+    style: androidx.compose.ui.text.TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    textAlign: androidx.compose.ui.text.style.TextAlign? = null,
+    minSizeSp: Float = 14f,
+) {
+    var current by androidx.compose.runtime.remember(text, style) { androidx.compose.runtime.mutableStateOf(style) }
+    var fits by androidx.compose.runtime.remember(text, style) { androidx.compose.runtime.mutableStateOf(false) }
+    Text(
+        text,
+        modifier = modifier.drawWithContent { if (fits) drawContent() },
+        style = current,
+        color = color,
+        textAlign = textAlign,
+        maxLines = 1,
+        softWrap = false,
+        onTextLayout = { r ->
+            val size = current.fontSize.value
+            if (r.didOverflowWidth && size > minSizeSp) {
+                current = current.copy(fontSize = (size * 0.9f).sp, lineHeight = (size * 0.9f * 1.2f).sp)
+            } else {
+                fits = true
+            }
+        },
+    )
+}
+
+/** "‹ 30 Nov – 30 Dec ›" or "‹ November 2026 ›": steps through pay cycles or months. */
+@Composable
+fun PeriodSwitcher(label: String, canNext: Boolean, onPrev: () -> Unit, onNext: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onPrev) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous period") }
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        IconButton(onClick = onNext, enabled = canNext) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next period") }
+    }
+}

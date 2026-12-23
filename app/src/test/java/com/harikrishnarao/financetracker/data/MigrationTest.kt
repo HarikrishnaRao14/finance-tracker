@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.harikrishnarao.financetracker.domain.Category
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,7 +42,7 @@ class MigrationTest {
     )
 
     @Test
-    fun `version 1 data survives the update to version 2`() {
+    fun `version 1 data survives the update to the latest version`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-test.db"
         ctx.deleteDatabase(name)
@@ -62,7 +63,7 @@ class MigrationTest {
         }
 
         val room = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
         try {
@@ -85,6 +86,10 @@ class MigrationTest {
                 room.payees().upsert(PayeeName("canteen", "Office canteen lunch"))
                 room.smsLog().upsert(SmsLogEntry(42, 1761700000000, "ICICIB", "ICICI Bank", "text", SmsVerdict.ADDED, null, 1))
                 assertEquals(listOf(42L), room.transactions().importedSmsIds())
+                // v3: typed-in balance per account.
+                room.accounts().setAnchor(AccountEntity.key("ICICI Bank", "719"), 12_000_00, 1761700000000)
+                val acc = room.accounts().observeAll().first().single()
+                assertEquals(12_000_00L, acc.anchorBalance)
             }
         } finally {
             room.close()

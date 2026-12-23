@@ -28,6 +28,7 @@ import com.harikrishnarao.financetracker.data.TransactionEntity
 import com.harikrishnarao.financetracker.domain.Category
 import com.harikrishnarao.financetracker.domain.TxnSource
 import com.harikrishnarao.financetracker.domain.TxnType
+import com.harikrishnarao.financetracker.domain.PayRule
 import com.harikrishnarao.financetracker.sms.SmsParser
 import com.harikrishnarao.financetracker.update.UpdateInfo
 import com.harikrishnarao.financetracker.update.UpdateState
@@ -116,6 +117,12 @@ class ScreenshotTest {
 
         step("home") { waitForText("CASH FLOW"); save("02_home", compose.onRoot()) }
         step("home_bottom") { pageDown(); save("03_home_recent", compose.onRoot()); pageUp() }
+        step("period_menu") {
+            click("This Pay Cycle")
+            compose.waitForIdle()
+            save("03b_period_menu", compose.onRoot())
+            back() // close the menu
+        }
 
         step("spends") { tab("spends"); waitForText("Sync now"); save("04_spends", compose.onRoot()) }
         step("spends_list") { scrollTo("Swiggy"); save("05_spends_list", compose.onRoot()) }
@@ -138,6 +145,7 @@ class ScreenshotTest {
         }
 
         step("analysis") { tab("analysis"); waitForText("Where your money went"); save("08_analysis", compose.onRoot()) }
+        step("analysis_paidfrom") { pageDown(); save("08b_analysis_paid_from", compose.onRoot()) }
         step("analysis_budget") { pageDown(2); save("09_analysis_budget", compose.onRoot()) }
 
         step("bills") { tab("bills"); waitForText("Internet"); save("10_bills", compose.onRoot()) }
@@ -149,6 +157,7 @@ class ScreenshotTest {
             waitForText("Your name")
             save("11_settings", compose.onRoot())
         }
+        step("settings_paycycle") { pageDown(); save("11b_settings_paycycle", compose.onRoot()) }
         step("settings_accounts") { pageDown(2); save("12_settings_accounts", compose.onRoot()) }
         step("sms_activity") {
             scrollTo("SMS activity: what happened")
@@ -225,7 +234,10 @@ class ScreenshotTest {
         val icici = "ICICI Bank"
         val union = "Union Bank of India"
         // This month
-        txn(40_000_00, TxnType.CREDIT, Category.INCOME, "Acme Pvt Ltd", icici, "719", at(6, 10), channel = "NEFT", balance = 52_300_00)
+        // Big amounts on purpose: the cash flow card must fit them without overlapping.
+        txn(81_024_70, TxnType.CREDIT, Category.INCOME, "Acme Pvt Ltd", icici, "719", at(6, 10), channel = "NEFT", balance = 93_324_70)
+        txn(45_000_00, TxnType.DEBIT, Category.BILLS, "Landlord Rent", icici, "719", at(5, 9))
+        txn(20_000_00, TxnType.DEBIT, Category.UNCATEGORISED, "Allur Harikrish", icici, "719", at(5, 9, 30))
         for (d in 0L..4L) txn(110_00, TxnType.DEBIT, Category.UNCATEGORISED, "Sodexo Pay", icici, "719", at(d, 12, 50 + d.toInt()))
         txn(110_00, TxnType.DEBIT, Category.UNCATEGORISED, "Sodexo Pay", icici, "719", at(0, 13, 10), dup = true)
         txn(340_00, TxnType.DEBIT, Category.FOOD, "Swiggy", icici, "719", at(1, 20, 15))
@@ -255,6 +267,9 @@ class ScreenshotTest {
         db.smsLog().upsert(SmsLogEntry(9003, at(1, 9), "UNIONB", union, "Get a pre-approved personal loan of up to Rs 5,00,000. Apply now!", SmsVerdict.SKIPPED, "Offer or promotion", null))
 
         c.settings.setUserName("Harikrishna Rao")
+        c.settings.setPayRule(PayRule.LAST_WORKING_DAY, 1)
+        c.repository.setBankAccountName("Allur Harikrishna Rao") // marks the Allur Harikrish payment as own transfer
+        c.repository.setAccountBalance("ICICI Bank|5678", 3_000_00) // card: amount owed
         c.settings.setSmsEnabled(true)
         c.settings.setParserVersion(SmsParser.VERSION)
         c.settings.recordSync(now - hour, now - hour, read = 6, added = 4, skipped = "1 OTP · 1 promo")
