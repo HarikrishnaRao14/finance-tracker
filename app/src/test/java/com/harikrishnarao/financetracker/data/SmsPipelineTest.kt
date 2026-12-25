@@ -208,7 +208,7 @@ class SmsPipelineTest {
     @Test fun `payments to your own name are own transfers, before and after setting the name`() = runBlocking {
         add("AX-ICICIB", "ICICI Bank Acct XX719 debited for Rs 7000.00 on 05-Nov-26; ALLUR HARIKRISH credited. UPI:531100000077.", t0)
         repo.syncSms()
-        assertEquals(Category.UNCATEGORISED, all().single().category)
+        assertEquals(Category.PEOPLE, all().single().category) // looks like a person until we know your name
         assertEquals(7_000_00L, spendByCategory(all()).values.sum()) // counted as spending: the bug
 
         // Setting the name fixes the old one...
@@ -230,5 +230,26 @@ class SmsPipelineTest {
         add("AX-ICICIB", "ICICI Bank Acct XX719 debited for Rs 600.00 on 06-Nov-26; ALLUR HARIKRISH credited. UPI:531100000080.", t0 + 60 * min)
         repo.syncSms()
         assertTrue(all().all { it.category == Category.OTHER })
+    }
+
+    @Test fun `old uncategorised items are re-sorted once, your own choices are kept`() = runBlocking {
+        add("AX-ICICIB", "ICICI Bank Acct XX719 debited for Rs 300.00 on 05-Nov-26; RAMESH KUMAR credited. UPI:531100000090.", t0)
+        add("AX-ICICIB", "ICICI Bank Acct XX719 debited for Rs 90.00 on 05-Nov-26; SURESH PATIL credited. UPI:531100000091.", t0 + min)
+        add("AX-ICICIB", "ICICI Bank Acct XX719 debited for Rs 45.00 on 05-Nov-26; GOOD LUCK TRADERS credited. UPI:531100000092.", t0 + 2 * min)
+        repo.syncSms()
+        // Pretend these came in before People existed.
+        db.transactions().setCategory(all().map { it.id }, Category.UNCATEGORISED)
+        // You told the app Suresh is your milkman (Food): that rule must win.
+        repo.recategorise(all().single { it.merchant == "Suresh Patil" }, Category.FOOD, applyToMerchant = true)
+
+        assertEquals(1, repo.resortUncategorised())
+        val byName = all().associate { it.merchant to it.category }
+        assertEquals(Category.PEOPLE, byName["Ramesh Kumar"])
+        assertEquals(Category.FOOD, byName["Suresh Patil"])
+        assertEquals(Category.UNCATEGORISED, byName["Good Luck Traders"]) // a shop: still yours to sort
+
+        // Runs only once.
+        db.transactions().setCategory(all().filter { it.merchant == "Ramesh Kumar" }.map { it.id }, Category.UNCATEGORISED)
+        assertEquals(0, repo.resortUncategorised())
     }
 }

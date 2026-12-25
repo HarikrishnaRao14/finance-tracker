@@ -31,6 +31,8 @@ data class Settings(
     val onboardingDone: Boolean = false,
     val smsEnabled: Boolean = false,
     val parserVersion: Int = 0,
+    /** Last [com.harikrishnarao.financetracker.sms.Categorizer.VERSION] used to re-sort old items. */
+    val sortVersion: Int = 0,
     val checklistDismissed: Boolean = false,
     val lastSyncAt: Long = 0,
     val lastSmsTimestamp: Long = 0,
@@ -55,6 +57,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
         val onboarding = booleanPreferencesKey("onboarding_done")
         val smsEnabled = booleanPreferencesKey("sms_enabled")
         val parserVersion = intPreferencesKey("parser_version")
+        val sortVersion = intPreferencesKey("sort_version")
         val checklistDismissed = booleanPreferencesKey("checklist_dismissed")
         val lastSyncAt = longPreferencesKey("last_sync_at")
         val lastSmsTs = longPreferencesKey("last_sms_ts")
@@ -78,6 +81,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
         onboardingDone = this[K.onboarding] ?: false,
         smsEnabled = this[K.smsEnabled] ?: false,
         parserVersion = this[K.parserVersion] ?: 0,
+        sortVersion = this[K.sortVersion] ?: 0,
         checklistDismissed = this[K.checklistDismissed] ?: false,
         lastSyncAt = this[K.lastSyncAt] ?: 0,
         lastSmsTimestamp = this[K.lastSmsTs] ?: 0,
@@ -101,6 +105,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     }
     suspend fun setSmsEnabled(on: Boolean) = store.edit { it[K.smsEnabled] = on }
     suspend fun setParserVersion(v: Int) = store.edit { it[K.parserVersion] = v }
+    suspend fun setSortVersion(v: Int) = store.edit { it[K.sortVersion] = v }
     suspend fun setChecklistDismissed(on: Boolean) = store.edit { it[K.checklistDismissed] = on }
     suspend fun setIncomeOverride(paise: Long) = store.edit { it[K.income] = paise }
     suspend fun setPayRule(rule: PayRule, fixedDay: Int) = store.edit {

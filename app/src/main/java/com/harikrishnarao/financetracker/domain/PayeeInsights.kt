@@ -66,16 +66,19 @@ object PayeeInsights {
         val byName = Categorizer.categorise(list.first().name, TxnType.DEBIT, false, emptyMap())
         val time = usualTime(minutes)
         val (suggested, reason) = when {
-            byName != Category.UNCATEGORISED -> byName to "The name looks like ${byName.label.lowercase()}"
+            byName != Category.UNCATEGORISED && byName != Category.PEOPLE ->
+                byName to "The name looks like ${byName.label.lowercase()}"
             mealShare >= 0.6 && avg <= MEAL_MAX ->
                 Category.FOOD to "Paid $count times, mostly at meal times${time?.let { " ($it)" } ?: ""}, about ${rupees(avg)} each"
             morningShare >= 0.6 && avg <= SNACK_MAX ->
                 Category.FOOD to "Small morning payments${time?.let { " ($it)" } ?: ""}, like breakfast or tea"
             months >= 2 && perMonth <= 2 && sameAmount >= 0.8 ->
                 Category.BILLS to "Same amount every month, like a bill or subscription"
+            byName == Category.PEOPLE -> Category.PEOPLE to "Looks like a person's name: $count payments in the last ${LOOKBACK_DAYS} days"
             else -> Category.OTHER to "You pay them often: $count times in the last ${LOOKBACK_DAYS} days"
         }
-        val attention = list.any { it.category == Category.UNCATEGORISED } || current != suggested && current == Category.OTHER
+        val attention = list.any { it.category == Category.UNCATEGORISED } ||
+            current != suggested && (current == Category.OTHER || current == Category.PEOPLE)
 
         return FrequentPayee(key, list.first().name, count, avg, total, time, current, suggested, reason, attention)
     }

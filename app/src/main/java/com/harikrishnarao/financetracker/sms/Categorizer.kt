@@ -1,6 +1,7 @@
 package com.harikrishnarao.financetracker.sms
 
 import com.harikrishnarao.financetracker.domain.Category
+import com.harikrishnarao.financetracker.domain.PersonName
 import com.harikrishnarao.financetracker.domain.TxnType
 
 /**
@@ -8,6 +9,13 @@ import com.harikrishnarao.financetracker.domain.TxnType
  * Order: the user's own learned rules first, then built-in keywords, then a safe default.
  */
 object Categorizer {
+
+    /**
+     * Bump when the automatic sorting gets better. The app then re-sorts transactions that are
+     * still "Uncategorised" once (nothing else is touched, nothing is deleted).
+     * 2: payments to a person go to People.
+     */
+    const val VERSION = 2
 
     private val keywords: List<Pair<Category, List<String>>> = listOf(
         Category.FOOD to listOf(
@@ -69,6 +77,7 @@ object Categorizer {
             type == TxnType.CREDIT && isRefund -> byKeyword ?: Category.OTHER
             type == TxnType.CREDIT -> Category.INCOME
             byKeyword != null -> byKeyword
+            PersonName.looksLikePerson(merchant) -> Category.PEOPLE
             else -> Category.UNCATEGORISED
         }
     }

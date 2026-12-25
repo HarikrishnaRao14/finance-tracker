@@ -49,8 +49,19 @@ class CategorizerTest {
     }
 
     @Test fun `unknown merchant waits for the user`() {
-        assertEquals(Category.UNCATEGORISED, cat("ramesh123@oksbi"))
+        assertEquals(Category.UNCATEGORISED, cat("Good Luck Traders"))
+        assertEquals(Category.UNCATEGORISED, cat("paytmqr2810050501011abcd@paytm"))
         assertEquals(Category.UNCATEGORISED, cat(null))
+    }
+
+    @Test fun `payments to a person go to People`() {
+        assertEquals(Category.PEOPLE, cat("ramesh123@oksbi"))
+        assertEquals(Category.PEOPLE, cat("Pratibha RAO AL"))
+        assertEquals(Category.PEOPLE, cat("9876543210@ybl"))
+        // ...but money coming in from a person is still income
+        assertEquals(Category.INCOME, cat("Pratibha RAO AL", TxnType.CREDIT))
+        // ...and shop keywords still win
+        assertEquals(Category.FOOD, cat("Canteen Services"))
     }
 
     @Test fun `learned rule beats keywords`() {

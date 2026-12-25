@@ -5,6 +5,7 @@ import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.QuestionMark
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Restaurant
@@ -24,6 +25,7 @@ fun Category.icon(): ImageVector = when (this) {
     Category.BILLS -> Icons.Filled.ReceiptLong
     Category.HEALTH -> Icons.Filled.LocalHospital
     Category.ENTERTAINMENT -> Icons.Filled.SportsEsports
+    Category.PEOPLE -> Icons.Filled.People
     Category.OTHER -> Icons.Filled.Category
     Category.UNCATEGORISED -> Icons.Filled.QuestionMark
     Category.INCOME -> Icons.Filled.Payments
@@ -37,6 +39,7 @@ fun Category.color(): Color = when (this) {
     Category.BILLS -> Color(0xFFFBBF24)
     Category.HEALTH -> Color(0xFFFF6B81)
     Category.ENTERTAINMENT -> Color(0xFF2DD4BF)
+    Category.PEOPLE -> Color(0xFFF472B6)
     Category.OTHER -> Color(0xFF94A3B8)
     Category.UNCATEGORISED -> Color(0xFF8B8FA3)
     Category.INCOME -> Color(0xFF5EEAD4)

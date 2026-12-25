@@ -70,7 +70,7 @@ class RootViewModel(store: SettingsStore, repo: FinanceRepository) : ViewModel()
 
     init {
         // After an update with better SMS rules, rebuild SMS transactions once.
-        viewModelScope.launch { runCatching { repo.ensureParserUpToDate() } }
+        viewModelScope.launch { runCatching { repo.ensureParserUpToDate(); repo.resortUncategorised() } }
     }
 }
 
