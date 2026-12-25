@@ -80,12 +80,21 @@ fun HomeScreen(onSeeAll: () -> Unit, onSearch: () -> Unit, onOpen: (String) -> U
     val context = LocalContext.current
     var editing by remember { mutableStateOf<com.harikrishnarao.financetracker.ui.AccountMoney?>(null) }
     editing?.let { m ->
-        AmountDialog(
-            title = if (m.isCard) "${m.label}: amount you owe now (0 if nothing)" else "${m.label}: balance right now",
-            initial = m.now,
-            allowZero = true,
-            onDismiss = { editing = null },
-        ) { vm.setBalance(m.key, it); editing = null }
+        if (m.needsLimit) {
+            // Once the total limit is known, what you owe is worked out from each card SMS.
+            AmountDialog(
+                title = "${m.label}: total credit limit (from your card statement or app)",
+                initial = null,
+                onDismiss = { editing = null },
+            ) { vm.setCreditLimit(m.key, it); editing = null }
+        } else {
+            AmountDialog(
+                title = if (m.isCard) "${m.label}: amount you owe now (0 if nothing)" else "${m.label}: balance right now",
+                initial = m.now,
+                allowZero = true,
+                onDismiss = { editing = null },
+            ) { vm.setBalance(m.key, it); editing = null }
+        }
     }
     LifecycleResumeEffect(Unit) {
         vm.refreshBattery() // user may come back from the battery settings screen
@@ -190,12 +199,12 @@ private fun Header(name: String, syncText: String?, onSettings: () -> Unit, onSe
             Modifier
                 .size(56.dp)
                 .clip(CircleShape)
-                .border(BorderStroke(2.dp, Brush.linearGradient(listOf(fc.glowA, fc.glowB))), CircleShape)
-                .background(Brush.linearGradient(listOf(fc.glowA.copy(alpha = 0.35f), fc.glowB.copy(alpha = 0.35f))))
+                .border(BorderStroke(1.5.dp, fc.glowA.copy(alpha = 0.6f)), CircleShape)
+                .background(fc.glowA.copy(alpha = 0.14f))
                 .clickable(onClick = onSettings),
             contentAlignment = Alignment.Center,
         ) {
-            Text(initials, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(initials, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = cs.onSurface)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -224,8 +233,8 @@ private fun CashFlowCard(s: HomeViewModel.State, onPeriod: (Period) -> Unit, onS
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(cs.surface)
-            .background(Brush.radialGradient(listOf(fc.glowB.copy(alpha = 0.28f), Color.Transparent), center = Offset(900f, 0f), radius = 700f))
-            .background(Brush.radialGradient(listOf(fc.glowA.copy(alpha = 0.22f), Color.Transparent), center = Offset(80f, 520f), radius = 620f))
+            .background(Brush.radialGradient(listOf(fc.glowB.copy(alpha = 0.10f), Color.Transparent), center = Offset(900f, 0f), radius = 700f))
+            .background(Brush.radialGradient(listOf(fc.glowA.copy(alpha = 0.06f), Color.Transparent), center = Offset(80f, 520f), radius = 620f))
             .border(BorderStroke(1.dp, fc.cardBorder), RoundedCornerShape(28.dp))
             .padding(22.dp),
     ) {

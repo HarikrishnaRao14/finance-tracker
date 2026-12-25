@@ -284,6 +284,9 @@ class FinanceRepository(
      * Change one transaction's category. With [applyToMerchant], the app also remembers the
      * choice for this merchant and fixes its other transactions, so it "learns".
      */
+    /** Sets the category of these transactions only (no rule is saved). */
+    suspend fun setCategory(ids: List<Long>, category: Category) = txDao.setCategory(ids, category)
+
     suspend fun recategorise(t: TransactionEntity, category: Category, applyToMerchant: Boolean) {
         val key = Categorizer.merchantKey(t.merchant)
         if (applyToMerchant && key != null) applyCategoryToPayee(key, category, t.type, extraIds = listOf(t.id))
@@ -335,6 +338,9 @@ class FinanceRepository(
     /** "My balance right now is X" (bank account) or "I owe X" (card). Null clears it. */
     suspend fun setAccountBalance(key: String, amount: Paise?) =
         db.accounts().setAnchor(key, amount, amount?.let { System.currentTimeMillis() })
+
+    /** A credit card's total limit. Null clears it. */
+    suspend fun setCreditLimit(key: String, limit: Paise?) = db.accounts().setCreditLimit(key, limit?.takeIf { it > 0 })
 
     suspend fun renameAccount(key: String, nickname: String) = db.accounts().rename(key, nickname.trim().take(30).ifBlank { null })
     suspend fun setAccountIsCard(key: String, isCard: Boolean) = db.accounts().setCard(key, isCard)

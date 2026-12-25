@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,8 +52,21 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
+/** Bills: your own bills, or the family's shared bills. */
 @Composable
 fun BillsScreen() {
+    var family by rememberSaveable { mutableStateOf(false) }
+    val header: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !family, onClick = { family = false }, label = { Text("My bills") })
+            FilterChip(selected = family, onClick = { family = true }, label = { Text("Family") })
+        }
+    }
+    if (family) FamilyContent(header) else MyBills(header)
+}
+
+@Composable
+private fun MyBills(header: @Composable () -> Unit) {
     val vm: BillsViewModel = viewModel(factory = AppViewModelFactory)
     val bills by vm.bills.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Bill?>(null) }
@@ -75,6 +89,7 @@ fun BillsScreen() {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item { ScreenTitle("Bills", if (bills.isEmpty()) null else "${Format.money(dueIn15)} due in the next 15 days") }
+            item { header() }
 
             urgent?.let { (b, due) ->
                 item {

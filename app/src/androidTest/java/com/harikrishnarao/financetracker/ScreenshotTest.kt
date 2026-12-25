@@ -19,8 +19,14 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import com.harikrishnarao.financetracker.data.AccountEntity
 import com.harikrishnarao.financetracker.data.AppTheme
+import com.harikrishnarao.financetracker.data.ThemeMode
+import com.harikrishnarao.financetracker.data.HouseholdMember
+import com.harikrishnarao.financetracker.data.SharedBill
+import com.harikrishnarao.financetracker.data.SharedBillPart
+import com.harikrishnarao.financetracker.domain.SplitRule
 import com.harikrishnarao.financetracker.data.Bill
 import com.harikrishnarao.financetracker.data.DetectedSender
 import com.harikrishnarao.financetracker.data.SmsLogEntry
@@ -81,6 +87,12 @@ class ScreenshotTest {
 
     private fun scrollTo(text: String) =
         compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = true, ignoreCase = true))
+
+    /** Scroll the screen's list back to the very top. */
+    private fun toTop() {
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToIndex(0)
+        compose.waitForIdle()
+    }
 
     private fun tab(route: String) = compose.onNodeWithTag("tab_$route").performClick()
 
@@ -145,12 +157,33 @@ class ScreenshotTest {
             save("07_edit_dialog", compose.onNode(isDialog()))
             click("Cancel")
         }
+        step("sort_by_payee") {
+            toTop() // the filter chips are at the top of the list
+            compose.onAllNodesWithText("To sort", substring = true).onFirst().performClick()
+            waitForText("Sort by payee")
+            scrollTo("Sort by payee")
+            save("07b_sort_by_payee", compose.onRoot())
+            toTop(); click("All") // back to all
+            compose.waitForIdle()
+        }
 
         step("analysis") { tab("analysis"); waitForText("Where your money went"); save("08_analysis", compose.onRoot()) }
         step("analysis_paidfrom") { scrollTo("Paid from"); save("08b_analysis_paid_from", compose.onRoot()) }
         step("analysis_budget") { pageDown(2); save("09_analysis_budget", compose.onRoot()) }
 
         step("bills") { tab("bills"); waitForText("Internet"); save("10_bills", compose.onRoot()) }
+        step("bills_family") {
+            click("Family")
+            waitForText("Streaming")
+            save("10b_bills_family", compose.onRoot())
+            scrollTo("Electricity")
+            save("10c_bills_family_more", compose.onRoot())
+            click("Streaming · ₹649")
+            compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
+            save("10d_family_bill_dialog", compose.onNode(isDialog()))
+            click("Cancel")
+            toTop(); click("My bills")
+        }
 
         step("settings") {
             tab("home")
@@ -176,16 +209,28 @@ class ScreenshotTest {
             save("14_update_banner", compose.onRoot())
             c.updater.dismiss()
         }
-        step("theme_crimson") {
-            runBlocking { c.settings.setTheme(AppTheme.CRIMSON) }
+        step("theme_light_slate") {
+            runBlocking { c.settings.setThemeMode(ThemeMode.LIGHT) }
             settle()
-            save("15_home_crimson", compose.onRoot())
+            save("15_home_light_slate", compose.onRoot())
         }
-        step("theme_nebula") {
-            runBlocking { c.settings.setTheme(AppTheme.NEBULA) }
+        step("theme_light_sage_spends") {
+            runBlocking { c.settings.setTheme(AppTheme.SAGE) }
+            tab("spends")
             settle()
-            save("16_home_nebula", compose.onRoot())
-            runBlocking { c.settings.setTheme(AppTheme.COBALT) }
+            save("15b_spends_light_sage", compose.onRoot())
+            tab("home")
+        }
+        step("theme_dark_sand") {
+            runBlocking { c.settings.setThemeMode(ThemeMode.DARK); c.settings.setTheme(AppTheme.SAND) }
+            settle()
+            save("16_home_dark_sand", compose.onRoot())
+        }
+        step("theme_dark_mono") {
+            runBlocking { c.settings.setTheme(AppTheme.MONO) }
+            settle()
+            save("16b_home_dark_mono", compose.onRoot())
+            runBlocking { c.settings.setTheme(AppTheme.SLATE) }
             settle()
         }
         step("quick_add") {
@@ -244,7 +289,7 @@ class ScreenshotTest {
         txn(110_00, TxnType.DEBIT, Category.UNCATEGORISED, "Sodexo Pay", icici, "719", at(0, 13, 10), dup = true)
         txn(340_00, TxnType.DEBIT, Category.FOOD, "Swiggy", icici, "719", at(1, 20, 15))
         txn(1_200_00, TxnType.DEBIT, Category.UNCATEGORISED, "Ramesh Kumar", icici, "719", at(2, 19, 5)) // re-sorted to People
-        txn(1_499_00, TxnType.DEBIT, Category.SHOPPING, "Amazon", icici, "5678", at(2, 18), card = true, channel = "Card")
+        txn(1_499_00, TxnType.DEBIT, Category.SHOPPING, "Amazon", icici, "5678", at(2, 18), card = true, channel = "Card", balance = 48_501_00) // available limit
         txn(215_00, TxnType.DEBIT, Category.TRAVEL, "Uber", union, "1234", at(3, 9), balance = 8_420_00)
         txn(2_300_00, TxnType.DEBIT, Category.BILLS, "Mahadiscom Electricity", icici, "719", at(4, 11))
         txn(5_000_00, TxnType.DEBIT, Category.TRANSFER, null, icici, "719", at(5, 19))
@@ -276,10 +321,28 @@ class ScreenshotTest {
         // on the sample data, like an update on a phone that has old "Uncategorised" items.
         c.settings.setSortVersion(0)
         check(c.repository.resortUncategorised() == 1) { "Ramesh Kumar should move to People" }
-        c.repository.setAccountBalance("ICICI Bank|5678", 3_000_00) // card: amount owed
+        c.repository.setCreditLimit("ICICI Bank|5678", 50_000_00) // card: owed = limit - available limit in SMS
         c.settings.setSmsEnabled(true)
         c.settings.setParserVersion(SmsParser.VERSION)
         c.settings.recordSync(now - hour, now - hour, read = 6, added = 4, skipped = "1 OTP · 1 promo")
+        // Family: four members, two shared bills, some paid this month.
+        c.household.createHousehold("Rao Home", "Harikrishna")
+        listOf("Veena", "Amma", "Ravi").forEach { c.household.saveMember(HouseholdMember(name = it)) }
+        val fam = c.household.members()
+        val streaming = c.household.saveBill(
+            SharedBill(name = "Streaming", amount = 649_00, dueDay = 28, splitRule = SplitRule.EQUAL),
+            fam.map { SharedBillPart(0, it.id) },
+        )
+        val electricity = c.household.saveBill(
+            SharedBill(name = "Electricity", amount = 2_400_00, dueDay = 10, splitRule = SplitRule.PERCENT),
+            listOf(SharedBillPart(0, fam[0].id, 5_000), SharedBillPart(0, fam[1].id, 2_500), SharedBillPart(0, fam[3].id, 2_500)),
+        )
+        val month = java.time.YearMonth.now()
+        c.household.setPaid(streaming, fam[0].id, month, 162_25)
+        c.household.setPaid(streaming, fam[1].id, month, 162_25)
+        c.household.setPaid(streaming, fam[3].id, month, 100_00)
+        c.household.setPaid(electricity, fam[0].id, month, 1_200_00)
+        c.settings.setThemeMode(ThemeMode.DARK) // main screenshots in dark; light ones come later
         c.settings.setOnboardingDone(smsEnabled = true)
     }
 }

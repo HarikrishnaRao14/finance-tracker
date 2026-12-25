@@ -19,6 +19,7 @@ import androidx.work.WorkerParameters
 import com.harikrishnarao.financetracker.FinanceApp
 import com.harikrishnarao.financetracker.R
 import com.harikrishnarao.financetracker.data.Bill
+import com.harikrishnarao.financetracker.domain.Household
 import com.harikrishnarao.financetracker.ui.Format
 import java.time.LocalDate
 import java.time.YearMonth
@@ -42,7 +43,34 @@ class BillReminderWorker(context: Context, params: WorkerParameters) : Coroutine
             .filter { it.reminderOn }
             .mapNotNull { bill -> BillSchedule.reminderDue(bill, today)?.let { bill to it } }
             .forEach { (bill, daysLeft) -> Notifications.billReminder(applicationContext, bill, daysLeft) }
+        runCatching { familyReminders(today) }
         return Result.success()
+    }
+
+    /** Family bills: a reminder before the due date while someone's share is pending, and a summary on the 1st. */
+    private suspend fun familyReminders(today: LocalDate) {
+        val household = (applicationContext as FinanceApp).container.household
+        val bills = household.bills()
+        if (bills.isEmpty()) return
+        val names = household.members().associate { it.id to it.name }
+        val shares = household.shares(YearMonth.from(today)).groupBy { it.billId }
+        bills.filter { it.reminderOn }.forEach { b ->
+            val billShares = shares[b.id].orEmpty()
+            if (Household.isSettled(billShares)) return@forEach
+            val due = BillSchedule.nextDueDate(b.dueDay, today, paidThisMonth = false)
+            val days = ChronoUnit.DAYS.between(today, due)
+            if (days !in 0..b.remindDaysBefore.toLong()) return@forEach
+            val pending = billShares.filter { it.pending > 0 }
+                .joinToString(", ") { "${names[it.memberId] ?: "?"} ${Format.money(it.pending)}" }
+            Notifications.familyReminder(applicationContext, "fam" + b.id, "${b.name} (family) due ${BillSchedule.whenText(days)}", "Still pending: $pending")
+        }
+        if (today.dayOfMonth == 1) {
+            val total = shares.values.flatten().sumOf { it.share }
+            Notifications.familyReminder(
+                applicationContext, "fam-month", "Family bills this month",
+                "${bills.size} shared bill(s), ${Format.money(total)} in total. Mark payments in Bills → Family.",
+            )
+        }
     }
 }
 
@@ -59,6 +87,12 @@ object BillSchedule {
     fun isPaidThisMonth(bill: Bill, today: LocalDate) = bill.lastPaidMonth == YearMonth.from(today).toString()
 
     /** Days left until the due date if a reminder should go out today, else null. */
+    fun whenText(daysLeft: Long) = when (daysLeft) {
+        0L -> "today"
+        1L -> "tomorrow"
+        else -> "in $daysLeft days"
+    }
+
     fun reminderDue(bill: Bill, today: LocalDate): Long? {
         if (isPaidThisMonth(bill, today)) return null
         val due = nextDueDate(bill.dueDay, today, paidThisMonth = false)
@@ -99,6 +133,20 @@ object Notifications {
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(context).notify(("bill" + bill.id).hashCode(), n)
+    }
+
+    fun familyReminder(context: Context, tag: String, title: String, text: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val n = NotificationCompat.Builder(context, CHANNEL_BILLS)
+            .setSmallIcon(R.drawable.ic_launcher_fg)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(tag.hashCode(), n)
     }
 }
 

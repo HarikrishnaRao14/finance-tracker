@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.harikrishnarao.financetracker.domain.Category
 import com.harikrishnarao.financetracker.domain.FrequentPayee
+import com.harikrishnarao.financetracker.domain.SortGroup
 import com.harikrishnarao.financetracker.domain.TxnSource
 import com.harikrishnarao.financetracker.domain.TxnType
 import com.harikrishnarao.financetracker.ui.AppViewModelFactory
@@ -81,6 +82,7 @@ fun SpendsScreen(startWithSearch: Boolean, onOpenSmsActivity: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<UiTxn?>(null) }
     var choosingFor by remember { mutableStateOf<FrequentPayee?>(null) }
+    var choosingGroup by remember { mutableStateOf<SortGroup?>(null) }
     var searching by remember { mutableStateOf(startWithSearch) }
     var accountMenu by remember { mutableStateOf(false) }
     var categoryMenu by remember { mutableStateOf(false) }
@@ -188,7 +190,8 @@ fun SpendsScreen(startWithSearch: Boolean, onOpenSmsActivity: () -> Unit) {
         item { MonthSwitcher(f.month, vm::previousMonth, vm::nextMonth) }
 
         // ---- Frequent payee suggestions ----
-        if (f.account.key == null && f.query.isBlank() && s.suggestions.isNotEmpty()) {
+        // Hidden under "To sort": the payee cards below already cover the same payees.
+        if (f.account.key == null && f.query.isBlank() && f.type != TypeFilter.TO_SORT && s.suggestions.isNotEmpty()) {
             item { SectionLabel("Suggestions for frequent payees") }
             s.suggestions.forEach { p ->
                 item(key = "sug${p.key}") {
@@ -199,9 +202,24 @@ fun SpendsScreen(startWithSearch: Boolean, onOpenSmsActivity: () -> Unit) {
 
         // ---- The list, newest first ----
         if (s.items.isEmpty()) {
-            item { Notice("Nothing matches these filters for this month.") }
+            item { Notice(if (f.type == TypeFilter.TO_SORT) "All sorted for this month. Nice!" else "Nothing matches these filters for this month.") }
         }
-        val byDay = s.items.groupBy { Format.localDate(it.t.timestamp) }
+        // "To sort": one card per payee, so all its payments are sorted with one tap.
+        if (f.type == TypeFilter.TO_SORT && s.sortGroups.isNotEmpty()) {
+            item { SectionLabel("Sort by payee · ${s.sortGroups.size} payee(s)") }
+            s.sortGroups.forEach { gu ->
+                item(key = "sg${gu.group.key ?: "id" + gu.group.ids.first()}${gu.group.type}") {
+                    SortGroupCard(
+                        gu.group,
+                        onApply = { vm.sortGroup(gu.group, gu.group.suggested) },
+                        onChoose = { choosingGroup = gu.group },
+                        onOpen = { gu.items.firstOrNull()?.let { editing = it } },
+                    )
+                }
+            }
+        }
+        val byDay = if (f.type == TypeFilter.TO_SORT && s.sortGroups.isNotEmpty()) emptyMap()
+            else s.items.groupBy { Format.localDate(it.t.timestamp) }
         byDay.forEach { (day, list) ->
             item(key = "h$day") {
                 Row(Modifier.fillMaxWidth()) {
@@ -233,6 +251,15 @@ fun SpendsScreen(startWithSearch: Boolean, onOpenSmsActivity: () -> Unit) {
             },
             onDelete = { vm.delete(u.t); editing = null },
             onKeep = { vm.keep(u.t); editing = null },
+        )
+    }
+    choosingGroup?.let { g ->
+        CategoryChoiceDialog(
+            title = "Category for ${g.name}",
+            initial = g.suggested,
+            choices = if (g.type == TxnType.CREDIT) Category.userChoices else Category.expenseChoices,
+            onDismiss = { choosingGroup = null },
+            onPick = { c -> vm.sortGroup(g, c); choosingGroup = null },
         )
     }
     choosingFor?.let { p ->
@@ -297,6 +324,28 @@ private fun SuggestionCard(p: FrequentPayee, onApply: () -> Unit, onChoose: () -
 }
 
 @Composable
+private fun SortGroupCard(g: SortGroup, onApply: () -> Unit, onChoose: () -> Unit, onOpen: () -> Unit) {
+    Card(Modifier.clickable(onClick = onOpen)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CategoryTile(g.suggested, size = 40)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(g.name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "${g.count} ${if (g.count == 1) "payment" else "payments"} · ${Format.money(g.total)}" +
+                        if (g.type == TxnType.CREDIT) " received" else "",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text("Suggested: ${g.suggested.label} · ${g.reason}", style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onApply) { Text(if (g.count == 1) "Set as ${g.suggested.label}" else "Set all as ${g.suggested.label}") }
+            OutlinedButton(onClick = onChoose) { Text("Other") }
+        }
+    }
+}
+
+@Composable
 fun CategoryPicker(selected: Category, choices: List<Category>, onPick: (Category) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         choices.forEach { c ->
@@ -307,7 +356,13 @@ fun CategoryPicker(selected: Category, choices: List<Category>, onPick: (Categor
 }
 
 @Composable
-private fun CategoryChoiceDialog(title: String, initial: Category, onDismiss: () -> Unit, onPick: (Category) -> Unit) {
+private fun CategoryChoiceDialog(
+    title: String,
+    initial: Category,
+    choices: List<Category> = Category.expenseChoices,
+    onDismiss: () -> Unit,
+    onPick: (Category) -> Unit,
+) {
     var cat by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -315,7 +370,7 @@ private fun CategoryChoiceDialog(title: String, initial: Category, onDismiss: ()
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("All its payments, and future ones, get this category.", style = MaterialTheme.typography.bodyMedium)
-                CategoryPicker(cat, Category.expenseChoices) { cat = it }
+                CategoryPicker(cat, choices) { cat = it }
             }
         },
         confirmButton = { TextButton(onClick = { onPick(cat) }) { Text("Apply") } },

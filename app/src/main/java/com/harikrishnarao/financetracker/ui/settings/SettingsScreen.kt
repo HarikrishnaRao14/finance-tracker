@@ -62,6 +62,10 @@ import com.harikrishnarao.financetracker.ui.SectionLabel
 import com.harikrishnarao.financetracker.ui.SettingsViewModel
 import com.harikrishnarao.financetracker.ui.theme.LocalFinanceColors
 import com.harikrishnarao.financetracker.ui.theme.previewColors
+import com.harikrishnarao.financetracker.ui.theme.isDark
+import com.harikrishnarao.financetracker.data.ThemeMode
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.border
 import com.harikrishnarao.financetracker.ui.Format
 import com.harikrishnarao.financetracker.domain.PayCycle
 import com.harikrishnarao.financetracker.domain.PayCycleConfig
@@ -138,27 +142,33 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSmsActivity: () -> Unit) {
         item { PayCycleCard(settings.payCycle, onRule = vm::setPayRule, onActual = vm::setActualPayday) }
 
         // ---- Theme ----
-        item { SectionLabel("Theme") }
+        item { SectionLabel("Look") }
         item {
+            val dark = settings.themeMode.isDark()
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { m ->
+                        FilterChip(selected = settings.themeMode == m, onClick = { vm.setThemeMode(m) }, label = { Text(m.label) })
+                    }
+                }
                 AppTheme.entries.forEach { t ->
                     val selected = settings.theme == t
-                    val (bg, card, accent) = t.previewColors()
+                    val (bg, card, accent) = t.previewColors(dark)
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(2.dp, if (selected) accent else LocalFinanceColors.current.cardBorder),
+                        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else LocalFinanceColors.current.cardBorder),
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { vm.setTheme(t) },
                     ) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Row(Modifier.clip(RoundedCornerShape(10.dp))) {
+                            Row(Modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, LocalFinanceColors.current.cardBorder, RoundedCornerShape(10.dp))) {
                                 listOf(bg, card, accent).forEach { c -> Box(Modifier.size(18.dp, 40.dp).background(c)) }
                             }
                             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                                 Text(t.label, style = MaterialTheme.typography.titleMedium)
                                 Text(t.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = accent)
+                            if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -270,6 +280,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSmsActivity: () -> Unit) {
         var isCard by remember(a.key) { mutableStateOf(a.isCard) }
         var balText by remember(a.key) { mutableStateOf(a.anchorBalance?.let { (it / 100).toString() } ?: "") }
         val bal = if (balText.trim() == "0") 0L else Format.parseRupees(balText)
+        var limitText by remember(a.key) { mutableStateOf(a.creditLimit?.let { (it / 100).toString() } ?: "") }
+        val limit = Format.parseRupees(limitText)
         AlertDialog(
             onDismissRequest = { renaming = null },
             title = { Text("${a.bankName} ··${a.last4}") },
@@ -285,6 +297,14 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSmsActivity: () -> Unit) {
                         label = { Text(if (isCard) "Amount you owe now (₹, optional)" else "Balance right now (₹, optional)") },
                         singleLine = true, isError = balText.isNotBlank() && bal == null,
                     )
+                    if (isCard) {
+                        OutlinedTextField(
+                            limitText, { limitText = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(12) },
+                            label = { Text("Total credit limit (₹)") },
+                            supportingText = { Text("Then what you owe is worked out from each card SMS.") },
+                            singleLine = true, isError = limitText.isNotBlank() && limit == null,
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -292,6 +312,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSmsActivity: () -> Unit) {
                     vm.renameAccount(a, name)
                     if (balText.isNotBlank() && bal != null) vm.setAccountBalance(a, bal)
                     if (isCard != a.isCard) vm.setAccountIsCard(a, isCard)
+                    if (isCard && (limitText.isBlank() || limit != null) && limit != a.creditLimit) vm.setCreditLimit(a, limit)
                     renaming = null
                 }) { Text("Save") }
             },

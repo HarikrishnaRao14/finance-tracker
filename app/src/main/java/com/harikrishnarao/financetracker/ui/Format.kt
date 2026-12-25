@@ -57,6 +57,9 @@ object Format {
 
     fun localDate(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
 
+    /** Paise as the user would type it, for edit boxes: 649 or 162.25 (no ₹, no commas). */
+    fun plainRupees(p: Paise): String = if (p % 100 == 0L) "${p / 100}" else "%d.%02d".format(Locale.ENGLISH, p / 100, p % 100)
+
     /** "1,234.50" or "500" typed by the user -> paise, or null if invalid. */
     fun parseRupees(input: String): Paise? {
         val clean = input.replace(",", "").replace("₹", "").trim()

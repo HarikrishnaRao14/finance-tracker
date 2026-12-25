@@ -1,11 +1,21 @@
 package com.harikrishnarao.financetracker.ui
 
+import com.harikrishnarao.financetracker.data.HouseholdMember
+import com.harikrishnarao.financetracker.data.HouseholdRepository
+import com.harikrishnarao.financetracker.data.SharedBill
+import com.harikrishnarao.financetracker.data.SharedBillPart
+import com.harikrishnarao.financetracker.data.householdShares
+import com.harikrishnarao.financetracker.domain.Household
+import com.harikrishnarao.financetracker.domain.MemberShare
+import com.harikrishnarao.financetracker.domain.MemberTotal
+import com.harikrishnarao.financetracker.work.BillSchedule
 import android.content.Context
 import android.os.PowerManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.harikrishnarao.financetracker.data.AccountEntity
 import com.harikrishnarao.financetracker.data.AppTheme
+import com.harikrishnarao.financetracker.data.ThemeMode
 import com.harikrishnarao.financetracker.data.Bill
 import com.harikrishnarao.financetracker.data.DetectedSender
 import com.harikrishnarao.financetracker.data.FinanceRepository
@@ -23,6 +33,8 @@ import com.harikrishnarao.financetracker.domain.Category
 import com.harikrishnarao.financetracker.domain.FrequentPayee
 import com.harikrishnarao.financetracker.domain.Paise
 import com.harikrishnarao.financetracker.domain.PayeeInsights
+import com.harikrishnarao.financetracker.domain.SortByPayee
+import com.harikrishnarao.financetracker.domain.SortGroup
 import com.harikrishnarao.financetracker.domain.Cycle
 import com.harikrishnarao.financetracker.domain.BalTxn
 import com.harikrishnarao.financetracker.domain.Balances
@@ -139,6 +151,8 @@ data class AccountMoney(
     /** Same, at the start of the period shown (salary day for a pay cycle). */
     val opening: Paise?,
     val note: String,
+    /** Card SMS show an available limit, but the card's total limit is not set yet. */
+    val needsLimit: Boolean = false,
 )
 
 /** Turns all transactions + accounts into running balances (see [Balances]). */
@@ -148,17 +162,24 @@ fun accountMoney(all: List<TransactionEntity>, accounts: List<AccountEntity>, pe
     return accounts.map { a ->
         val txns = byAccount[a.key].orEmpty().map { BalTxn(it.id, it.type, it.amount, it.timestamp, it.balance) }
         val manual = if (a.anchorBalance != null && a.anchorAt != null) ManualAnchor(a.anchorBalance, a.anchorAt) else null
-        val bal = Balances.current(txns, a.isCard, manual)
+        val limit = if (a.isCard) a.creditLimit else null
+        val bal = Balances.current(txns, a.isCard, manual, limit)
         val shown = bal?.let { if (periodEnd < now) Balances.at(periodEnd, it.amount, txns, a.isCard) else it.amount }
         val label = a.nickname?.takeIf { it.isNotBlank() } ?: "${shortBank(a.bankName)} ${if (a.isCard) "Credit card" else "A/c"} ··${a.last4}"
+        // Newest available limit printed in a card SMS.
+        val available = if (a.isCard) txns.filter { it.smsBalance != null }.maxByOrNull { it.timestamp }?.smsBalance else null
+        val needsLimit = a.isCard && limit == null && available != null
         val note = when {
+            needsLimit && bal == null -> "Available limit ${Format.rupees(available!!)}. Tap to set the card's total limit"
+            needsLimit -> "From the amount you entered. Tap to set the total limit to track it from SMS"
             bal == null && a.isCard -> "Tap to enter what you owe now"
+            a.isCard && bal != null && bal.fromSms ->"Limit ${Format.rupees(limit!!)} · available ${Format.rupees(available!!)} (SMS ${Format.dateTime(bal.asOf)})"
             bal == null -> "Tap to enter today's balance (ICICI UPI SMS don't show it)"
             bal.fromSms && bal.txnsAfterAnchor == 0 -> "As per bank SMS, ${Format.dateTime(bal.asOf)}"
             bal.fromSms -> "Bank SMS balance + ${bal.txnsAfterAnchor} later transaction(s)"
             else -> "From the amount you entered + ${bal.txnsAfterAnchor} transaction(s) since"
         }
-        AccountMoney(a.key, label, a.isCard, shown, bal?.let { Balances.at(periodStart, it.amount, txns, a.isCard) }, note)
+        AccountMoney(a.key, label, a.isCard, shown, bal?.let { Balances.at(periodStart, it.amount, txns, a.isCard) }, note, needsLimit)
     }
 }
 
@@ -265,6 +286,7 @@ class HomeViewModel(private val repo: FinanceRepository, private val store: Sett
 
     fun setPeriod(p: Period) { period.value = p }
     fun setBalance(key: String, amount: Paise?) = viewModelScope.launch { repo.setAccountBalance(key, amount) }
+    fun setCreditLimit(key: String, limit: Paise?) = viewModelScope.launch { repo.setCreditLimit(key, limit) }
     fun dismissChecklist() = viewModelScope.launch { store.setChecklistDismissed(true) }
     fun refreshBattery() { batteryOk.value = isBatteryUnrestricted() }
 
@@ -289,6 +311,9 @@ data class AccountChoice(val key: String?, val label: String, val isCard: Boolea
         val CASH = AccountChoice("cash", "Cash (added by you)")
     }
 }
+
+/** A payee group on the "To sort" view, with its transactions for the edit dialog. */
+data class SortGroupUi(val group: SortGroup, val items: List<UiTxn>)
 
 data class Statement(
     val moneyIn: Paise,
@@ -318,6 +343,8 @@ class SpendsViewModel(private val repo: FinanceRepository, store: SettingsStore)
         val duplicates: Int = 0,
         val toSort: Int = 0,
         val suggestions: List<FrequentPayee> = emptyList(),
+        /** "To sort" filter: payments grouped by payee, sorted with one tap each. */
+        val sortGroups: List<SortGroupUi> = emptyList(),
         val syncing: Boolean = false,
         val syncStatus: String? = null,
         val smsEnabled: Boolean = false,
@@ -376,6 +403,11 @@ class SpendsViewModel(private val repo: FinanceRepository, store: SettingsStore)
             duplicates = txns.count { it.possibleDuplicate },
             toSort = txns.count { it.category == Category.UNCATEGORISED && it.counts },
             suggestions = payees.filter { it.needsAttention }.take(3),
+            sortGroups = if (f.type != TypeFilter.TO_SORT) emptyList() else {
+                val toSort = shown.filter { it.t.counts }
+                val byId = toSort.associateBy { it.t.id }
+                SortByPayee.group(toSort.toSortItems()).map { g -> SortGroupUi(g, g.ids.mapNotNull(byId::get)) }
+            },
             syncing = sync,
             syncStatus = syncStatus(s),
             smsEnabled = s.smsEnabled,
@@ -429,6 +461,13 @@ class SpendsViewModel(private val repo: FinanceRepository, store: SettingsStore)
 
     fun applySuggestion(p: FrequentPayee, category: Category) =
         viewModelScope.launch { repo.applyCategoryToPayee(p.key, category) }
+
+    /** Sorts every payment in the group; for a named payee the choice is remembered for new SMS too. */
+    fun sortGroup(g: SortGroup, category: Category) = viewModelScope.launch {
+        if (g.key != null) repo.applyCategoryToPayee(g.key, category, g.type, g.ids)
+        else repo.setCategory(g.ids, category)
+        message.value = "Sorted ${g.count} payment(s) as ${category.label}."
+    }
 
     fun delete(t: TransactionEntity) = viewModelScope.launch { repo.deleteTransaction(t) }
     fun keep(t: TransactionEntity) = viewModelScope.launch { repo.keepTransaction(t) }
@@ -613,10 +652,12 @@ class SettingsViewModel(private val repo: FinanceRepository, private val store: 
     val busy: StateFlow<String?> = _busy
 
     fun setTheme(t: AppTheme) = viewModelScope.launch { store.setTheme(t) }
+    fun setThemeMode(m: ThemeMode) = viewModelScope.launch { store.setThemeMode(m) }
     fun setPayRule(rule: PayRule, day: Int) = viewModelScope.launch { store.setPayRule(rule, day); store.setActualPayday(null) }
     fun setActualPayday(day: LocalDate?) = viewModelScope.launch { store.setActualPayday(day) }
     fun setName(n: String) = viewModelScope.launch { store.setUserName(n) }
     fun setAccountBalance(a: AccountEntity, amount: Paise?) = viewModelScope.launch { repo.setAccountBalance(a.key, amount) }
+    fun setCreditLimit(a: AccountEntity, limit: Paise?) = viewModelScope.launch { repo.setCreditLimit(a.key, limit) }
 
     /** Saves the name on your bank account and marks earlier transfers to that name as own transfers. */
     fun setBankName(n: String) = viewModelScope.launch {
@@ -654,4 +695,67 @@ class SettingsViewModel(private val repo: FinanceRepository, private val store: 
 class SmsActivityViewModel(repo: FinanceRepository) : ViewModel() {
     val log: StateFlow<List<SmsLogEntry>?> = repo.observeSmsLog()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), null)
+}
+
+// ---------------- Family (household) bills ----------------
+
+/** One shared bill with this month's shares, for the Family tab. */
+data class FamilyBillUi(
+    val bill: SharedBill,
+    val parts: List<SharedBillPart>,
+    val shares: List<MemberShare>,
+    val nextDue: LocalDate,
+) {
+    val settled: Boolean get() = Household.isSettled(shares)
+}
+
+class FamilyViewModel(private val household: HouseholdRepository, store: SettingsStore) : ViewModel() {
+    data class State(
+        val loaded: Boolean = false,
+        val householdName: String = "",
+        val userName: String = "",
+        val members: List<HouseholdMember> = emptyList(),
+        val bills: List<FamilyBillUi> = emptyList(),
+        val totals: Map<Long, MemberTotal> = emptyMap(),
+        val monthLabel: String = "",
+    ) {
+        val hasHousehold: Boolean get() = householdName.isNotBlank() && members.isNotEmpty()
+        val pendingTotal: Paise get() = totals.values.sumOf { it.pending }
+        fun name(id: Long): String = members.firstOrNull { it.id == id }?.name ?: "Removed member"
+    }
+
+    private val month = YearMonth.now()
+
+    val state: StateFlow<State> = combine(
+        store.settings,
+        household.observeMembers(),
+        household.observeBills(),
+        household.observeParts(),
+        household.observePayments(month),
+    ) { s, members, bills, parts, payments ->
+        val today = LocalDate.now()
+        val shares = householdShares(bills, parts, payments)
+        val byBill = shares.groupBy { it.billId }
+        val partsByBill = parts.groupBy { it.billId }
+        State(
+            loaded = true,
+            householdName = s.householdName,
+            userName = s.userName,
+            members = members,
+            bills = bills.map { b ->
+                val sh = byBill[b.id].orEmpty()
+                FamilyBillUi(b, partsByBill[b.id].orEmpty(), sh, BillSchedule.nextDueDate(b.dueDay, today, Household.isSettled(sh)))
+            }.sortedWith(compareBy<FamilyBillUi> { it.settled }.thenBy { it.nextDue }),
+            totals = Household.totals(shares),
+            monthLabel = month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM", java.util.Locale.ENGLISH)),
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), State())
+
+    fun create(name: String, yourName: String) = viewModelScope.launch { household.createHousehold(name, yourName) }
+    fun renameHousehold(name: String) = viewModelScope.launch { household.renameHousehold(name) }
+    fun saveMember(m: HouseholdMember) = viewModelScope.launch { household.saveMember(m) }
+    fun deleteMember(m: HouseholdMember) = viewModelScope.launch { household.deleteMember(m) }
+    fun saveBill(b: SharedBill, parts: List<SharedBillPart>) = viewModelScope.launch { household.saveBill(b, parts) }
+    fun deleteBill(id: Long) = viewModelScope.launch { household.deleteBill(id) }
+    fun setPaid(billId: Long, memberId: Long, paid: Paise) = viewModelScope.launch { household.setPaid(billId, memberId, month, paid) }
 }

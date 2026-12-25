@@ -18,6 +18,7 @@ val AppViewModelFactory: ViewModelProvider.Factory = viewModelFactory {
     initializer { SpendsViewModel(app(this).container.repository, app(this).container.settings) }
     initializer { AnalysisViewModel(app(this).container.repository, app(this).container.settings) }
     initializer { BillsViewModel(app(this).container.repository) }
+    initializer { FamilyViewModel(app(this).container.household, app(this).container.settings) }
     initializer { SettingsViewModel(app(this).container.repository, app(this).container.settings) }
     initializer { SmsActivityViewModel(app(this).container.repository) }
     initializer { UpdateViewModel(app(this).container.updater) }

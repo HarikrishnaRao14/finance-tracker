@@ -47,6 +47,23 @@ class BalancesTest {
         assertNull(Balances.current(listOf(d(1, 100_00, 10, bal = 50_000_00)), true, null))
     }
 
+    @Test fun `card owed is total limit minus the available limit in the newest SMS`() {
+        val txns = listOf(
+            d(1, 1_499_00, 10, bal = 45_000_00), // limit 50,000, 45,000 left -> owes 5,000
+            c(2, 2_000_00, 20),                  // bill payment, no SMS limit
+            d(3, 500_00, 30, bal = 47_500_00),   // newest SMS: 47,500 left -> owes 2,500
+            d(4, 300_00, 40),                    // later spend without a limit in its SMS
+        )
+        val b = Balances.current(txns, true, null, creditLimit = 50_000_00)!!
+        assertEquals(2_800_00L, b.amount)
+        assertTrue(b.fromSms)
+        assertEquals(1, b.txnsAfterAnchor)
+        // A newer typed-in amount still wins.
+        assertEquals(1_300_00L, Balances.current(txns, true, ManualAnchor(1_000_00, 35), creditLimit = 50_000_00)!!.amount)
+        // An older typed-in amount is replaced by the newer SMS.
+        assertEquals(2_800_00L, Balances.current(txns, true, ManualAnchor(9_000_00, 5), creditLimit = 50_000_00)!!.amount)
+    }
+
     @Test fun `opening balance on salary day is worked back from today`() {
         val txns = listOf(d(1, 0, 5, bal = 10_000_00), c(2, 40_000_00, 100), d(3, 5_000_00, 150))
         val now = Balances.current(txns, false, null)!!.amount // 45,000

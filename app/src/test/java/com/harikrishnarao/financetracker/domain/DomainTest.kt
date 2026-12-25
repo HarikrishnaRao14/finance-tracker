@@ -160,4 +160,11 @@ class FormatTest {
         assertNull(Format.parseRupees("1.234"))
         assertNull(Format.parseRupees("abc"))
     }
+
+    @Test fun `paise shown for edit boxes round-trip`() {
+        assertEquals("649", Format.plainRupees(649_00))
+        assertEquals("162.25", Format.plainRupees(162_25))
+        assertEquals("0.05", Format.plainRupees(5))
+        assertEquals(162_25L, Format.parseRupees(Format.plainRupees(162_25)))
+    }
 }

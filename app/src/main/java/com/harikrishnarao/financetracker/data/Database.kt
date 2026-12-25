@@ -19,6 +19,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.harikrishnarao.financetracker.domain.Category
 import com.harikrishnarao.financetracker.domain.Paise
+import com.harikrishnarao.financetracker.domain.SplitRule
 import com.harikrishnarao.financetracker.domain.TxnSource
 import com.harikrishnarao.financetracker.domain.TxnType
 import kotlinx.coroutines.flow.Flow
@@ -108,6 +109,9 @@ data class AccountEntity(
     /** Balance you typed in (bank account) or amount owed (card), and when. */
     val anchorBalance: Long? = null,
     val anchorAt: Long? = null,
+    // ---- added in v4 ----
+    /** Credit card only: the card's total limit, typed in once. Owed = this - available limit in SMS. */
+    val creditLimit: Long? = null,
 ) {
     companion object {
         fun key(bankName: String, last4: String) = "$bankName|$last4"
@@ -253,6 +257,9 @@ interface AccountDao {
 
     @Query("UPDATE accounts SET anchorBalance = :amount, anchorAt = :at WHERE `key` = :key")
     suspend fun setAnchor(key: String, amount: Long?, at: Long?)
+
+    @Query("UPDATE accounts SET creditLimit = :limit WHERE `key` = :key")
+    suspend fun setCreditLimit(key: String, limit: Long?)
 }
 
 @Dao
@@ -298,6 +305,8 @@ class Converters {
     @TypeConverter fun fromCategory(v: Category): String = v.name
     @TypeConverter fun toCategory(v: String): Category =
         Category.entries.firstOrNull { it.name == v } ?: Category.UNCATEGORISED
+    @TypeConverter fun fromSplit(v: SplitRule): String = v.name
+    @TypeConverter fun toSplit(v: String): SplitRule = SplitRule.entries.firstOrNull { it.name == v } ?: SplitRule.EQUAL
     @TypeConverter fun fromVerdict(v: SmsVerdict): String = v.name
     @TypeConverter fun toVerdict(v: String): SmsVerdict =
         SmsVerdict.entries.firstOrNull { it.name == v } ?: SmsVerdict.SKIPPED
@@ -336,12 +345,43 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** v4 -> v5: family (household) members, shared bills, who takes part, payments per month. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `household_members` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `isAdmin` INTEGER NOT NULL DEFAULT 0, `isSelf` INTEGER NOT NULL DEFAULT 0)",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `shared_bills` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `amount` INTEGER NOT NULL, `dueDay` INTEGER NOT NULL, `splitRule` TEXT NOT NULL, " +
+                "`payerId` INTEGER, `reminderOn` INTEGER NOT NULL DEFAULT 1, `remindDaysBefore` INTEGER NOT NULL DEFAULT 3)",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `shared_bill_parts` (`billId` INTEGER NOT NULL, `memberId` INTEGER NOT NULL, " +
+                "`value` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`billId`, `memberId`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `share_payments` (`billId` INTEGER NOT NULL, `memberId` INTEGER NOT NULL, " +
+                "`month` TEXT NOT NULL, `paid` INTEGER NOT NULL, `markedAt` INTEGER NOT NULL, PRIMARY KEY(`billId`, `memberId`, `month`))",
+        )
+    }
+}
+
+/** v3 -> v4: a credit card's total limit. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `accounts` ADD COLUMN `creditLimit` INTEGER")
+    }
+}
+
 @Database(
     entities = [
         TransactionEntity::class, MerchantRule::class, TrackedSender::class, Bill::class, BudgetLimit::class,
         AccountEntity::class, PayeeName::class, SmsLogEntry::class,
+        HouseholdMember::class, SharedBill::class, SharedBillPart::class, SharePayment::class,
     ],
-    version = 3,
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -354,13 +394,14 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun accounts(): AccountDao
     abstract fun payees(): PayeeDao
     abstract fun smsLog(): SmsLogDao
+    abstract fun household(): HouseholdDao
 
     companion object {
         const val NAME = "finance.db"
 
         fun create(context: Context, name: String = NAME): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

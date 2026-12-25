@@ -16,15 +16,31 @@ import com.harikrishnarao.financetracker.domain.PayCycleConfig
 import com.harikrishnarao.financetracker.domain.PayRule
 import java.time.LocalDate
 
-/** All themes are deep black with one vivid accent. */
+/** Calm presets: quiet greys with one soft accent, each in a light and a dark version. */
 enum class AppTheme(val label: String, val description: String) {
-    COBALT("Cobalt", "Electric blue on black"),
-    CRIMSON("Crimson", "Cinema red on black"),
-    NEBULA("Nebula", "Violet and pink on black"),
+    SLATE("Slate", "Soft blue-grey"),
+    SAGE("Sage", "Muted green"),
+    SAND("Sand", "Warm beige"),
+    PLUM("Plum", "Dusty violet"),
+    MONO("Mono", "Black, white and grey only");
+
+    companion object {
+        /** Older versions had bright themes; each maps to its closest calm preset. */
+        fun fromStored(name: String?): AppTheme = when (name) {
+            "COBALT" -> SLATE
+            "CRIMSON" -> SAND
+            "NEBULA" -> PLUM
+            else -> entries.firstOrNull { it.name == name } ?: SLATE
+        }
+    }
 }
 
+/** Light, dark, or whatever the phone is set to. */
+enum class ThemeMode(val label: String) { SYSTEM("Follow phone"), LIGHT("Light"), DARK("Dark") }
+
 data class Settings(
-    val theme: AppTheme = AppTheme.COBALT,
+    val theme: AppTheme = AppTheme.SLATE,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val userName: String = "",
     /** Name printed on your bank accounts, used to spot transfers to your own accounts. */
     val bankName: String = "",
@@ -42,6 +58,8 @@ data class Settings(
     val lastSyncSkipped: String = "",
     val incomeOverride: Long = 0,
     val payCycle: PayCycleConfig = PayCycleConfig(),
+    /** Family (household) name, e.g. "Rao Home". Blank = no household yet. */
+    val householdName: String = "",
 )
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
@@ -52,6 +70,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
 
     private object K {
         val theme = stringPreferencesKey("theme")
+        val themeMode = stringPreferencesKey("theme_mode")
         val name = stringPreferencesKey("user_name")
         val bankName = stringPreferencesKey("bank_account_name")
         val onboarding = booleanPreferencesKey("onboarding_done")
@@ -68,6 +87,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
         val payRule = stringPreferencesKey("pay_rule")
         val payDay = intPreferencesKey("pay_fixed_day")
         val payActual = longPreferencesKey("pay_actual_epoch_day")
+        val household = stringPreferencesKey("household_name")
     }
 
     val settings: Flow<Settings> = store.data.map { p -> p.toSettings() }
@@ -75,7 +95,8 @@ class SettingsStore(private val store: DataStore<Preferences>) {
     suspend fun current(): Settings = settings.first()
 
     private fun Preferences.toSettings() = Settings(
-        theme = AppTheme.entries.firstOrNull { it.name == this[K.theme] } ?: AppTheme.COBALT,
+        theme = AppTheme.fromStored(this[K.theme]),
+        themeMode = ThemeMode.entries.firstOrNull { it.name == this[K.themeMode] } ?: ThemeMode.SYSTEM,
         userName = this[K.name] ?: "",
         bankName = this[K.bankName] ?: "",
         onboardingDone = this[K.onboarding] ?: false,
@@ -94,9 +115,12 @@ class SettingsStore(private val store: DataStore<Preferences>) {
             fixedDay = this[K.payDay] ?: 1,
             actualPayday = this[K.payActual]?.takeIf { it > 0 }?.let(LocalDate::ofEpochDay),
         ),
+        householdName = this[K.household] ?: "",
     )
 
     suspend fun setTheme(theme: AppTheme) = store.edit { it[K.theme] = theme.name }
+    suspend fun setThemeMode(mode: ThemeMode) = store.edit { it[K.themeMode] = mode.name }
+    suspend fun setHouseholdName(name: String) = store.edit { it[K.household] = name }
     suspend fun setUserName(name: String) = store.edit { it[K.name] = name.trim().take(30) }
     suspend fun setBankName(name: String) = store.edit { it[K.bankName] = name.trim().take(60) }
     suspend fun setOnboardingDone(smsEnabled: Boolean) = store.edit {

@@ -6,11 +6,13 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.harikrishnarao.financetracker.domain.Category
+import com.harikrishnarao.financetracker.domain.SplitRule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -63,7 +65,7 @@ class MigrationTest {
         }
 
         val room = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
         try {
@@ -90,6 +92,26 @@ class MigrationTest {
                 room.accounts().setAnchor(AccountEntity.key("ICICI Bank", "719"), 12_000_00, 1761700000000)
                 val acc = room.accounts().observeAll().first().single()
                 assertEquals(12_000_00L, acc.anchorBalance)
+                // v4: a card's total limit.
+                assertNull(acc.creditLimit)
+                room.accounts().setCreditLimit(AccountEntity.key("ICICI Bank", "719"), 1_00_000_00)
+                assertEquals(1_00_000_00L, room.accounts().observeAll().first().single().creditLimit)
+                // v5: family members, a shared bill split equally, a payment this month.
+                val h = room.household()
+                h.upsertMember(HouseholdMember(name = "Harikrishna", isAdmin = true, isSelf = true))
+                h.upsertMember(HouseholdMember(name = "Veena"))
+                val (me, veena) = h.members()
+                val billId = h.saveBill(
+                    SharedBill(name = "Streaming", amount = 649_00, dueDay = 5, splitRule = SplitRule.EQUAL),
+                    listOf(SharedBillPart(0, me.id), SharedBillPart(0, veena.id)),
+                )
+                h.upsertPayment(SharePayment(billId, veena.id, "2026-12", 324_50, 1761700000000))
+                assertEquals(SplitRule.EQUAL, h.bills().single().splitRule)
+                assertEquals(2, h.parts().size)
+                assertEquals(324_50L, h.payments("2026-12").single().paid)
+                h.deleteMember(veena.id) // leaves no parts or payments behind
+                assertEquals(1, h.parts().size)
+                assertTrue(h.payments("2026-12").isEmpty())
             }
         } finally {
             room.close()

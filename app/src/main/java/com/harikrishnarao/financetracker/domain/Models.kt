@@ -36,6 +36,7 @@ data class ParsedSms(
     val accountLast4: String?,
     val merchant: String?,
     val refNo: String?,
+    /** Bank account: balance after this transaction. Credit card: available limit left. */
     val balance: Paise?,
     val isRefund: Boolean,
     /** True for credit card messages: the card is tracked as its own account. */
