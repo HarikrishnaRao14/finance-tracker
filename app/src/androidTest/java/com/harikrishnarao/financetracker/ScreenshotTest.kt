@@ -272,7 +272,10 @@ class ScreenshotTest {
         c.settings.setUserName("Harikrishna Rao")
         c.settings.setPayRule(PayRule.LAST_WORKING_DAY, 1)
         c.repository.setBankAccountName("Allur Harikrishna Rao") // marks the Allur Harikrish payment as own transfer
-        c.repository.resortUncategorised() // the one-time pass: Ramesh Kumar -> People
+        // The app already ran the one-time re-sort on the empty database at launch; run it again
+        // on the sample data, like an update on a phone that has old "Uncategorised" items.
+        c.settings.setSortVersion(0)
+        check(c.repository.resortUncategorised() == 1) { "Ramesh Kumar should move to People" }
         c.repository.setAccountBalance("ICICI Bank|5678", 3_000_00) // card: amount owed
         c.settings.setSmsEnabled(true)
         c.settings.setParserVersion(SmsParser.VERSION)
