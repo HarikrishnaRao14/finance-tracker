@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.harikrishnarao.financetracker.data.AccountEntity
 import com.harikrishnarao.financetracker.data.AppTheme
+import com.harikrishnarao.financetracker.data.ThemeMode
 import com.harikrishnarao.financetracker.data.Bill
 import com.harikrishnarao.financetracker.data.DetectedSender
 import com.harikrishnarao.financetracker.data.FinanceRepository
@@ -642,6 +643,7 @@ class SettingsViewModel(private val repo: FinanceRepository, private val store: 
     val busy: StateFlow<String?> = _busy
 
     fun setTheme(t: AppTheme) = viewModelScope.launch { store.setTheme(t) }
+    fun setThemeMode(m: ThemeMode) = viewModelScope.launch { store.setThemeMode(m) }
     fun setPayRule(rule: PayRule, day: Int) = viewModelScope.launch { store.setPayRule(rule, day); store.setActualPayday(null) }
     fun setActualPayday(day: LocalDate?) = viewModelScope.launch { store.setActualPayday(day) }
     fun setName(n: String) = viewModelScope.launch { store.setUserName(n) }

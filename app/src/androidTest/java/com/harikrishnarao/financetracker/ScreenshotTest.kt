@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.harikrishnarao.financetracker.data.AccountEntity
 import com.harikrishnarao.financetracker.data.AppTheme
+import com.harikrishnarao.financetracker.data.ThemeMode
 import com.harikrishnarao.financetracker.data.Bill
 import com.harikrishnarao.financetracker.data.DetectedSender
 import com.harikrishnarao.financetracker.data.SmsLogEntry
@@ -145,6 +146,15 @@ class ScreenshotTest {
             save("07_edit_dialog", compose.onNode(isDialog()))
             click("Cancel")
         }
+        step("sort_by_payee") {
+            scrollTo("To sort")
+            compose.onAllNodesWithText("To sort", substring = true).onFirst().performClick()
+            waitForText("Sort by payee")
+            scrollTo("Sort by payee")
+            save("07b_sort_by_payee", compose.onRoot())
+            scrollTo("To sort"); click("All") // back to all
+            compose.waitForIdle()
+        }
 
         step("analysis") { tab("analysis"); waitForText("Where your money went"); save("08_analysis", compose.onRoot()) }
         step("analysis_paidfrom") { scrollTo("Paid from"); save("08b_analysis_paid_from", compose.onRoot()) }
@@ -176,16 +186,28 @@ class ScreenshotTest {
             save("14_update_banner", compose.onRoot())
             c.updater.dismiss()
         }
-        step("theme_crimson") {
-            runBlocking { c.settings.setTheme(AppTheme.CRIMSON) }
+        step("theme_light_slate") {
+            runBlocking { c.settings.setThemeMode(ThemeMode.LIGHT) }
             settle()
-            save("15_home_crimson", compose.onRoot())
+            save("15_home_light_slate", compose.onRoot())
         }
-        step("theme_nebula") {
-            runBlocking { c.settings.setTheme(AppTheme.NEBULA) }
+        step("theme_light_sage_spends") {
+            runBlocking { c.settings.setTheme(AppTheme.SAGE) }
+            tab("spends")
             settle()
-            save("16_home_nebula", compose.onRoot())
-            runBlocking { c.settings.setTheme(AppTheme.COBALT) }
+            save("15b_spends_light_sage", compose.onRoot())
+            tab("home")
+        }
+        step("theme_dark_sand") {
+            runBlocking { c.settings.setThemeMode(ThemeMode.DARK); c.settings.setTheme(AppTheme.SAND) }
+            settle()
+            save("16_home_dark_sand", compose.onRoot())
+        }
+        step("theme_dark_mono") {
+            runBlocking { c.settings.setTheme(AppTheme.MONO) }
+            settle()
+            save("16b_home_dark_mono", compose.onRoot())
+            runBlocking { c.settings.setTheme(AppTheme.SLATE) }
             settle()
         }
         step("quick_add") {
@@ -280,6 +302,7 @@ class ScreenshotTest {
         c.settings.setSmsEnabled(true)
         c.settings.setParserVersion(SmsParser.VERSION)
         c.settings.recordSync(now - hour, now - hour, read = 6, added = 4, skipped = "1 OTP · 1 promo")
+        c.settings.setThemeMode(ThemeMode.DARK) // main screenshots in dark; light ones come later
         c.settings.setOnboardingDone(smsEnabled = true)
     }
 }
