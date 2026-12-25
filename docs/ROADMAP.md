@@ -8,13 +8,13 @@ _Last updated: 25 Dec 2026._
 | 0.1 | Bank SMS tracking (every 3 h + Sync now), categories, smart budget, bills and reminders, cash entries |
 | 0.2.x | ICICI/Union/credit card formats, duplicate handling ("Possible duplicate"), accounts and statements, frequent payee suggestions, SMS activity screen, dark themes, the name Arthix, in-app updates, emulator screenshot checks |
 | 0.3 (Dec 2026) | **Pay cycle** (salary to salary, chosen in Settings); **real account balances** (from bank SMS balances or a balance you type in, opening balance on salary day → now, card amount owed); **own transfers to your own name** are not spending; **Analysis**: account filter, "Paid from" breakdown, account split per category; cash flow card no longer overlaps big numbers |
-| 0.4 (Dec 2026) | **People** category: UPI/bank payments to a person (name like "Ramesh Kumar", UPI ID like ramesh123@oksbi or a mobile number) are sorted automatically instead of "to review". Shops, companies and payment gateways are kept out. Old "Uncategorised" items are re-sorted once (`Categorizer.VERSION`). |
+| 0.3.24 (25 Dec 2026) | **People** category: UPI/bank payments to a person (name like "Ramesh Kumar", UPI ID like ramesh123@oksbi or a mobile number) are sorted automatically instead of "to review". Shops, companies and payment gateways are kept out. Old "Uncategorised" items are re-sorted once (`Categorizer.VERSION`). |
 
 ## Known issues to look at next
 1. **"Payment ₹2,653 · ICICI" shows no payee or account.** An SMS format the parser doesn't know yet,
    possibly the ICICI credit card or an autopay. Get the original SMS text (tap the transaction →
    Show original SMS), add it to `SmsParserTest`, fix the parser, bump `SmsParser.VERSION`.
-2. **"To review" count** (43 in October): v0.4 moves payments to people into **People**. Small shops
+2. **"To review" count** (43 in October): 0.3.24 moves payments to people into **People**. Small shops
    with unknown names still need sorting once (the choice is remembered for that payee). Check the new
    count on the phone; if shops still dominate, add a "Shops" keyword list or a bulk "sort by payee" view.
 3. ICICI UPI SMS don't include a balance. The user must type in the ICICI balance once (Home →
