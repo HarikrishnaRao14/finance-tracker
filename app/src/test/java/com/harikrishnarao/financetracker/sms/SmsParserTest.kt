@@ -52,6 +52,23 @@ class SmsParserTest {
         assertEquals(149900L, p.amount)
         assertEquals("9012", p.accountLast4)
         assertTrue(p.merchant!!.startsWith("Amazon"))
+        assertTrue(p.isCard)
+        assertEquals(45_000_00L, p.balance) // the available limit is kept for the card
+    }
+
+    @Test fun `card available limit in other wordings`() {
+        val a = parse("Rs.250.00 spent on your ICICI Bank Credit Card XX9012 at SWIGGY on 02-Dec-26. Available Credit Limit on your card is Rs 44,750.00.")!!
+        assertEquals(250_00L, a.amount)
+        assertEquals(44_750_00L, a.balance)
+        val b = parse("INR 99.00 spent using ICICI Bank Card XX9012 on 03-Dec-26 on NETFLIX. Avl Lmt: INR 44,651.00")!!
+        assertEquals(99_00L, b.amount)
+        assertEquals(44_651_00L, b.balance)
+    }
+
+    @Test fun `bank account SMS never take a limit as balance`() {
+        val p = parse("Rs 2000 withdrawn from A/c no. XX3456 at ATM on 25-10-2026. Avl Bal Rs 12,345.67")!!
+        assertFalse(p.isCard)
+        assertEquals(12_345_67L, p.balance)
     }
 
     @Test fun `ATM withdrawal with balance`() {

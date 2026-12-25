@@ -42,9 +42,11 @@ object Balances {
     private val order = compareBy<BalTxn>({ it.timestamp }, { it.id })
 
     /** Current balance, or null when nothing tells us where the account started. */
-    fun current(txns: List<BalTxn>, isCard: Boolean, manual: ManualAnchor?): AccountBalance? {
-        // A card SMS shows the available limit, not what you owe, so only bank accounts use SMS balances.
-        val smsAnchor = if (isCard) null else txns.filter { it.smsBalance != null }.maxWithOrNull(order)
+    fun current(txns: List<BalTxn>, isCard: Boolean, manual: ManualAnchor?, creditLimit: Paise? = null): AccountBalance? {
+        // A card SMS shows the available limit, not what you owe. Once the card's total limit is
+        // known, owed = total limit - available limit; without it card SMS balances are not used.
+        val smsAnchor = if (isCard && creditLimit == null) null else txns.filter { it.smsBalance != null }.maxWithOrNull(order)
+        fun smsStart(t: BalTxn): Paise = if (isCard) creditLimit!! - t.smsBalance!! else t.smsBalance!!
         val useManual = manual != null && (smsAnchor == null || manual.at >= smsAnchor.timestamp)
 
         val start: Paise
@@ -57,7 +59,7 @@ object Balances {
                 after = txns.filter { it.timestamp > manual.at }
             }
             smsAnchor != null -> {
-                start = smsAnchor.smsBalance!!
+                start = smsStart(smsAnchor)
                 anchorAt = smsAnchor.timestamp
                 after = txns.filter { order.compare(it, smsAnchor) > 0 }
             }

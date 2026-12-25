@@ -108,6 +108,9 @@ data class AccountEntity(
     /** Balance you typed in (bank account) or amount owed (card), and when. */
     val anchorBalance: Long? = null,
     val anchorAt: Long? = null,
+    // ---- added in v4 ----
+    /** Credit card only: the card's total limit, typed in once. Owed = this - available limit in SMS. */
+    val creditLimit: Long? = null,
 ) {
     companion object {
         fun key(bankName: String, last4: String) = "$bankName|$last4"
@@ -253,6 +256,9 @@ interface AccountDao {
 
     @Query("UPDATE accounts SET anchorBalance = :amount, anchorAt = :at WHERE `key` = :key")
     suspend fun setAnchor(key: String, amount: Long?, at: Long?)
+
+    @Query("UPDATE accounts SET creditLimit = :limit WHERE `key` = :key")
+    suspend fun setCreditLimit(key: String, limit: Long?)
 }
 
 @Dao
@@ -336,12 +342,19 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** v3 -> v4: a credit card's total limit. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `accounts` ADD COLUMN `creditLimit` INTEGER")
+    }
+}
+
 @Database(
     entities = [
         TransactionEntity::class, MerchantRule::class, TrackedSender::class, Bill::class, BudgetLimit::class,
         AccountEntity::class, PayeeName::class, SmsLogEntry::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -360,7 +373,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun create(context: Context, name: String = NAME): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

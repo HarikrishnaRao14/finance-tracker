@@ -139,6 +139,8 @@ data class AccountMoney(
     /** Same, at the start of the period shown (salary day for a pay cycle). */
     val opening: Paise?,
     val note: String,
+    /** Card SMS show an available limit, but the card's total limit is not set yet. */
+    val needsLimit: Boolean = false,
 )
 
 /** Turns all transactions + accounts into running balances (see [Balances]). */
@@ -148,17 +150,24 @@ fun accountMoney(all: List<TransactionEntity>, accounts: List<AccountEntity>, pe
     return accounts.map { a ->
         val txns = byAccount[a.key].orEmpty().map { BalTxn(it.id, it.type, it.amount, it.timestamp, it.balance) }
         val manual = if (a.anchorBalance != null && a.anchorAt != null) ManualAnchor(a.anchorBalance, a.anchorAt) else null
-        val bal = Balances.current(txns, a.isCard, manual)
+        val limit = if (a.isCard) a.creditLimit else null
+        val bal = Balances.current(txns, a.isCard, manual, limit)
         val shown = bal?.let { if (periodEnd < now) Balances.at(periodEnd, it.amount, txns, a.isCard) else it.amount }
         val label = a.nickname?.takeIf { it.isNotBlank() } ?: "${shortBank(a.bankName)} ${if (a.isCard) "Credit card" else "A/c"} ··${a.last4}"
+        // Newest available limit printed in a card SMS.
+        val available = if (a.isCard) txns.filter { it.smsBalance != null }.maxByOrNull { it.timestamp }?.smsBalance else null
+        val needsLimit = a.isCard && limit == null && available != null
         val note = when {
+            needsLimit && bal == null -> "Available limit ${Format.rupees(available!!)}. Tap to set the card's total limit"
+            needsLimit -> "From the amount you entered. Tap to set the total limit to track it from SMS"
             bal == null && a.isCard -> "Tap to enter what you owe now"
+            a.isCard && bal != null && bal.fromSms ->"Limit ${Format.rupees(limit!!)} · available ${Format.rupees(available!!)} (SMS ${Format.dateTime(bal.asOf)})"
             bal == null -> "Tap to enter today's balance (ICICI UPI SMS don't show it)"
             bal.fromSms && bal.txnsAfterAnchor == 0 -> "As per bank SMS, ${Format.dateTime(bal.asOf)}"
             bal.fromSms -> "Bank SMS balance + ${bal.txnsAfterAnchor} later transaction(s)"
             else -> "From the amount you entered + ${bal.txnsAfterAnchor} transaction(s) since"
         }
-        AccountMoney(a.key, label, a.isCard, shown, bal?.let { Balances.at(periodStart, it.amount, txns, a.isCard) }, note)
+        AccountMoney(a.key, label, a.isCard, shown, bal?.let { Balances.at(periodStart, it.amount, txns, a.isCard) }, note, needsLimit)
     }
 }
 
@@ -265,6 +274,7 @@ class HomeViewModel(private val repo: FinanceRepository, private val store: Sett
 
     fun setPeriod(p: Period) { period.value = p }
     fun setBalance(key: String, amount: Paise?) = viewModelScope.launch { repo.setAccountBalance(key, amount) }
+    fun setCreditLimit(key: String, limit: Paise?) = viewModelScope.launch { repo.setCreditLimit(key, limit) }
     fun dismissChecklist() = viewModelScope.launch { store.setChecklistDismissed(true) }
     fun refreshBattery() { batteryOk.value = isBatteryUnrestricted() }
 
@@ -617,6 +627,7 @@ class SettingsViewModel(private val repo: FinanceRepository, private val store: 
     fun setActualPayday(day: LocalDate?) = viewModelScope.launch { store.setActualPayday(day) }
     fun setName(n: String) = viewModelScope.launch { store.setUserName(n) }
     fun setAccountBalance(a: AccountEntity, amount: Paise?) = viewModelScope.launch { repo.setAccountBalance(a.key, amount) }
+    fun setCreditLimit(a: AccountEntity, limit: Paise?) = viewModelScope.launch { repo.setCreditLimit(a.key, limit) }
 
     /** Saves the name on your bank account and marks earlier transfers to that name as own transfers. */
     fun setBankName(n: String) = viewModelScope.launch {

@@ -244,7 +244,7 @@ class ScreenshotTest {
         txn(110_00, TxnType.DEBIT, Category.UNCATEGORISED, "Sodexo Pay", icici, "719", at(0, 13, 10), dup = true)
         txn(340_00, TxnType.DEBIT, Category.FOOD, "Swiggy", icici, "719", at(1, 20, 15))
         txn(1_200_00, TxnType.DEBIT, Category.UNCATEGORISED, "Ramesh Kumar", icici, "719", at(2, 19, 5)) // re-sorted to People
-        txn(1_499_00, TxnType.DEBIT, Category.SHOPPING, "Amazon", icici, "5678", at(2, 18), card = true, channel = "Card")
+        txn(1_499_00, TxnType.DEBIT, Category.SHOPPING, "Amazon", icici, "5678", at(2, 18), card = true, channel = "Card", balance = 48_501_00) // available limit
         txn(215_00, TxnType.DEBIT, Category.TRAVEL, "Uber", union, "1234", at(3, 9), balance = 8_420_00)
         txn(2_300_00, TxnType.DEBIT, Category.BILLS, "Mahadiscom Electricity", icici, "719", at(4, 11))
         txn(5_000_00, TxnType.DEBIT, Category.TRANSFER, null, icici, "719", at(5, 19))
@@ -276,7 +276,7 @@ class ScreenshotTest {
         // on the sample data, like an update on a phone that has old "Uncategorised" items.
         c.settings.setSortVersion(0)
         check(c.repository.resortUncategorised() == 1) { "Ramesh Kumar should move to People" }
-        c.repository.setAccountBalance("ICICI Bank|5678", 3_000_00) // card: amount owed
+        c.repository.setCreditLimit("ICICI Bank|5678", 50_000_00) // card: owed = limit - available limit in SMS
         c.settings.setSmsEnabled(true)
         c.settings.setParserVersion(SmsParser.VERSION)
         c.settings.recordSync(now - hour, now - hour, read = 6, added = 4, skipped = "1 OTP · 1 promo")

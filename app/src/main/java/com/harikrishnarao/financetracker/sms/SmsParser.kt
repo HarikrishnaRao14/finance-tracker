@@ -28,7 +28,7 @@ sealed interface ParseOutcome {
  * Bump [VERSION] whenever a rule changes: the app then rebuilds SMS transactions once.
  */
 object SmsParser {
-    const val VERSION = 3
+    const val VERSION = 4
 
     private val IC = setOf(RegexOption.IGNORE_CASE)
 
@@ -59,6 +59,8 @@ object SmsParser {
     private val AMOUNT = Regex("""(?:\brs\.?|\binr|₹)\s*:?\s*$NUM""", IC)
     private val AMOUNT_AFTER_VERB = Regex("""\b(?:debited|credited)\s+(?:by|with|for)\s+(?:rs\.?|inr|₹)?\s*:?\s*$NUM""", IC)
     private val BALANCE = Regex("""\b(?:avl|avbl|available|clear|closing)\.?\s*bal(?:ance)?\.?\s*(?:is|:)?\s*(?:rs\.?|inr|₹)?\s*:?\s*$NUM""", IC)
+    /** Card SMS: "Avl Limit: INR 45,000.00", "Available Credit Limit on your card is Rs 45,000". */
+    private val LIMIT = Regex("""\b(?:avl|avbl|available)\.?\s*(?:credit\s*)?(?:limit|lmt)\b[^0-9]{0,25}?$NUM""", IC)
     private val ACCOUNT = Regex(
         """\b(a/c|ac|acct|account|card)(?:\s*(?:no\.?|number|ending(?:\s*(?:with|in))?))?\s*[:.]?\s*[x*.]+\s*(\d{3,6})""",
         IC,
@@ -126,7 +128,9 @@ object SmsParser {
                 accountLast4 = acc?.groupValues?.get(2)?.takeLast(4),
                 merchant = merchant(text, type, isCard),
                 refNo = ref(text),
-                balance = BALANCE.find(text)?.groupValues?.get(1)?.let(::toPaise),
+                // Cards: the available limit (what is left to spend). Bank accounts: the balance.
+                balance = (if (isCard) LIMIT.find(text) ?: BALANCE.find(text) else BALANCE.find(text))
+                    ?.groupValues?.get(1)?.let(::toPaise),
                 isRefund = type == TxnType.CREDIT && REFUND.containsMatchIn(text),
                 isCard = isCard,
                 channel = CHANNELS.firstOrNull { it.second.containsMatchIn(text) }?.first,
@@ -149,7 +153,7 @@ object SmsParser {
 
     /** First amount that is not a balance or limit figure. */
     private fun amount(text: String): Paise? {
-        val balanceStarts = BALANCE.findAll(text).map { it.groups[1]!!.range.first }.toSet()
+        val balanceStarts = (BALANCE.findAll(text) + LIMIT.findAll(text)).map { it.groups[1]!!.range.first }.toSet()
         val fromCurrency = AMOUNT.findAll(text).firstOrNull { m ->
             val numStart = m.groups[1]!!.range.first
             val before = text.substring(maxOf(0, m.range.first - 16), m.range.first).lowercase()

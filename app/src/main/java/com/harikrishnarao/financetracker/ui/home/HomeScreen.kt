@@ -80,12 +80,21 @@ fun HomeScreen(onSeeAll: () -> Unit, onSearch: () -> Unit, onOpen: (String) -> U
     val context = LocalContext.current
     var editing by remember { mutableStateOf<com.harikrishnarao.financetracker.ui.AccountMoney?>(null) }
     editing?.let { m ->
-        AmountDialog(
-            title = if (m.isCard) "${m.label}: amount you owe now (0 if nothing)" else "${m.label}: balance right now",
-            initial = m.now,
-            allowZero = true,
-            onDismiss = { editing = null },
-        ) { vm.setBalance(m.key, it); editing = null }
+        if (m.needsLimit) {
+            // Once the total limit is known, what you owe is worked out from each card SMS.
+            AmountDialog(
+                title = "${m.label}: total credit limit (from your card statement or app)",
+                initial = null,
+                onDismiss = { editing = null },
+            ) { vm.setCreditLimit(m.key, it); editing = null }
+        } else {
+            AmountDialog(
+                title = if (m.isCard) "${m.label}: amount you owe now (0 if nothing)" else "${m.label}: balance right now",
+                initial = m.now,
+                allowZero = true,
+                onDismiss = { editing = null },
+            ) { vm.setBalance(m.key, it); editing = null }
+        }
     }
     LifecycleResumeEffect(Unit) {
         vm.refreshBattery() // user may come back from the battery settings screen

@@ -336,6 +336,9 @@ class FinanceRepository(
     suspend fun setAccountBalance(key: String, amount: Paise?) =
         db.accounts().setAnchor(key, amount, amount?.let { System.currentTimeMillis() })
 
+    /** A credit card's total limit. Null clears it. */
+    suspend fun setCreditLimit(key: String, limit: Paise?) = db.accounts().setCreditLimit(key, limit?.takeIf { it > 0 })
+
     suspend fun renameAccount(key: String, nickname: String) = db.accounts().rename(key, nickname.trim().take(30).ifBlank { null })
     suspend fun setAccountIsCard(key: String, isCard: Boolean) = db.accounts().setCard(key, isCard)
 

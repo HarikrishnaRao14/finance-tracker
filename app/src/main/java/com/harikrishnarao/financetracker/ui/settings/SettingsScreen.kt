@@ -270,6 +270,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSmsActivity: () -> Unit) {
         var isCard by remember(a.key) { mutableStateOf(a.isCard) }
         var balText by remember(a.key) { mutableStateOf(a.anchorBalance?.let { (it / 100).toString() } ?: "") }
         val bal = if (balText.trim() == "0") 0L else Format.parseRupees(balText)
+        var limitText by remember(a.key) { mutableStateOf(a.creditLimit?.let { (it / 100).toString() } ?: "") }
+        val limit = Format.parseRupees(limitText)
         AlertDialog(
             onDismissRequest = { renaming = null },
             title = { Text("${a.bankName} ··${a.last4}") },
@@ -285,6 +287,14 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSmsActivity: () -> Unit) {
                         label = { Text(if (isCard) "Amount you owe now (₹, optional)" else "Balance right now (₹, optional)") },
                         singleLine = true, isError = balText.isNotBlank() && bal == null,
                     )
+                    if (isCard) {
+                        OutlinedTextField(
+                            limitText, { limitText = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(12) },
+                            label = { Text("Total credit limit (₹)") },
+                            supportingText = { Text("Then what you owe is worked out from each card SMS.") },
+                            singleLine = true, isError = limitText.isNotBlank() && limit == null,
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -292,6 +302,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenSmsActivity: () -> Unit) {
                     vm.renameAccount(a, name)
                     if (balText.isNotBlank() && bal != null) vm.setAccountBalance(a, bal)
                     if (isCard != a.isCard) vm.setAccountIsCard(a, isCard)
+                    if (isCard && (limitText.isBlank() || limit != null) && limit != a.creditLimit) vm.setCreditLimit(a, limit)
                     renaming = null
                 }) { Text("Save") }
             },
