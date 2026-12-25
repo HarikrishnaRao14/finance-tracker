@@ -190,7 +190,8 @@ fun SpendsScreen(startWithSearch: Boolean, onOpenSmsActivity: () -> Unit) {
         item { MonthSwitcher(f.month, vm::previousMonth, vm::nextMonth) }
 
         // ---- Frequent payee suggestions ----
-        if (f.account.key == null && f.query.isBlank() && s.suggestions.isNotEmpty()) {
+        // Hidden under "To sort": the payee cards below already cover the same payees.
+        if (f.account.key == null && f.query.isBlank() && f.type != TypeFilter.TO_SORT && s.suggestions.isNotEmpty()) {
             item { SectionLabel("Suggestions for frequent payees") }
             s.suggestions.forEach { p ->
                 item(key = "sug${p.key}") {
