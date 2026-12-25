@@ -84,6 +84,29 @@ class FinanceRepository(
         settings.setParserVersion(SmsParser.VERSION)
     }
 
+    /**
+     * Once per [Categorizer.VERSION]: re-sorts transactions that are still "Uncategorised" with the
+     * newer automatic rules (for example, payments to a person go to People). Anything you sorted
+     * yourself, and every other category, is left alone. Returns how many changed.
+     */
+    suspend fun resortUncategorised(): Int {
+        val s = settings.current()
+        if (s.sortVersion >= Categorizer.VERSION) return 0
+        val changed = withContext(Dispatchers.IO) {
+            db.withTransaction {
+                val rules = db.rules().all().associate { it.merchantKey to it.category }
+                val moves = txDao.allWithMerchant()
+                    .filter { it.category == Category.UNCATEGORISED }
+                    .map { it.id to categoryFor(it.merchant, it.type, false, rules, s.bankName) }
+                    .filter { (_, c) -> c != Category.UNCATEGORISED }
+                moves.groupBy({ it.second }, { it.first }).forEach { (c, ids) -> txDao.setCategory(ids, c) }
+                moves.size
+            }
+        }
+        settings.setSortVersion(Categorizer.VERSION)
+        return changed
+    }
+
     /** Deletes SMS-made transactions and imports the last 90 days again with the current rules. */
     suspend fun rebuildFromSms(): SyncResult {
         syncLock.withLock {

@@ -243,6 +243,7 @@ class ScreenshotTest {
         for (d in 0L..4L) txn(110_00, TxnType.DEBIT, Category.UNCATEGORISED, "Sodexo Pay", icici, "719", at(d, 12, 50 + d.toInt()))
         txn(110_00, TxnType.DEBIT, Category.UNCATEGORISED, "Sodexo Pay", icici, "719", at(0, 13, 10), dup = true)
         txn(340_00, TxnType.DEBIT, Category.FOOD, "Swiggy", icici, "719", at(1, 20, 15))
+        txn(1_200_00, TxnType.DEBIT, Category.UNCATEGORISED, "Ramesh Kumar", icici, "719", at(2, 19, 5)) // re-sorted to People
         txn(1_499_00, TxnType.DEBIT, Category.SHOPPING, "Amazon", icici, "5678", at(2, 18), card = true, channel = "Card")
         txn(215_00, TxnType.DEBIT, Category.TRAVEL, "Uber", union, "1234", at(3, 9), balance = 8_420_00)
         txn(2_300_00, TxnType.DEBIT, Category.BILLS, "Mahadiscom Electricity", icici, "719", at(4, 11))
@@ -271,6 +272,7 @@ class ScreenshotTest {
         c.settings.setUserName("Harikrishna Rao")
         c.settings.setPayRule(PayRule.LAST_WORKING_DAY, 1)
         c.repository.setBankAccountName("Allur Harikrishna Rao") // marks the Allur Harikrish payment as own transfer
+        c.repository.resortUncategorised() // the one-time pass: Ramesh Kumar -> People
         c.repository.setAccountBalance("ICICI Bank|5678", 3_000_00) // card: amount owed
         c.settings.setSmsEnabled(true)
         c.settings.setParserVersion(SmsParser.VERSION)

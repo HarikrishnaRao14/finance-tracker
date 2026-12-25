@@ -14,6 +14,8 @@ enum class Category(val label: String, val isExpense: Boolean, val isWant: Boole
     BILLS("Bills", true, false),
     HEALTH("Health", true, false),
     ENTERTAINMENT("Entertainment", true, true),
+    /** UPI and bank payments to a person (family, friends, the milkman). Counts as spending. */
+    PEOPLE("People", true, false),
     OTHER("Other", true, true),
     UNCATEGORISED("Uncategorised", true, true),
     INCOME("Income", false, false),
@@ -21,8 +23,8 @@ enum class Category(val label: String, val isExpense: Boolean, val isWant: Boole
     TRANSFER("Own transfer", false, false);
 
     companion object {
-        val expenseChoices = listOf(FOOD, TRAVEL, SHOPPING, BILLS, HEALTH, ENTERTAINMENT, OTHER)
-        val budgetable = listOf(FOOD, TRAVEL, SHOPPING, BILLS, HEALTH, ENTERTAINMENT, OTHER)
+        val expenseChoices = listOf(FOOD, TRAVEL, SHOPPING, BILLS, HEALTH, ENTERTAINMENT, PEOPLE, OTHER)
+        val budgetable = listOf(FOOD, TRAVEL, SHOPPING, BILLS, HEALTH, ENTERTAINMENT, PEOPLE, OTHER)
         val userChoices = expenseChoices + listOf(INCOME, TRANSFER)
     }
 }

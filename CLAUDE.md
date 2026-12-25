@@ -25,6 +25,7 @@ app/src/main/java/com/harikrishnarao/financetracker/
     Matchers.kt      Deduper (duplicate SMS), TransferMatcher (own transfers), BillMatcher
     BudgetEngine.kt  Smart budget from 3 months of history, 50/30/20, pace
     PayeeInsights.kt Frequent payees + suggested category (e.g. canteen at lunch = Food)
+    People.kt        PersonName: does a payee look like a person (-> People category)?
     PayCycle.kt      Salary-to-salary periods (last/first working day, fixed date, early/late salary)
     Balances.kt      Running account balances (SMS balance or typed-in anchor) + OwnName matcher
   sms/         BankDirectory (DLT sender codes), SmsParser (VERSION!), Categorizer, SmsReader
@@ -45,6 +46,8 @@ app/src/androidTest/   ScreenshotTest: opens every screen on an emulator with sa
    `SmsParserTest` or `SmsPipelineTest`, see it fail, then fix.
 3. **Changing parsing rules? Bump `SmsParser.VERSION`.** The app then rebuilds SMS transactions once
    on the phone (manual entries, payee names and category rules are kept).
+   Changing only the automatic categories (`Categorizer`, `PersonName`)? Bump `Categorizer.VERSION`
+   instead: it re-sorts only "Uncategorised" items once and deletes nothing.
 4. **Changing the database? Bump the Room version, add a `MIGRATION_x_y`, and extend `MigrationTest`.**
    Never use destructive migration: it would wipe his data.
 5. Possible duplicates (`possibleDuplicate = true`) never count in totals; `Category.TRANSFER` is neither
