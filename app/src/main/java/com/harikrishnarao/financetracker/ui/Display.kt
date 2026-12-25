@@ -80,3 +80,14 @@ fun List<TransactionEntity>.toPayeeTxns(payeeNames: Map<String, String>): List<P
 
 @Suppress("unused")
 fun AccountEntity.displayLabel() = label
+
+/** "To sort" transactions for [com.harikrishnarao.financetracker.domain.SortByPayee]. */
+fun List<UiTxn>.toSortItems(): List<com.harikrishnarao.financetracker.domain.SortItem> {
+    val zone = ZoneId.systemDefault()
+    return map { u ->
+        val time = Instant.ofEpochMilli(u.t.timestamp).atZone(zone)
+        com.harikrishnarao.financetracker.domain.SortItem(
+            u.t.id, u.payeeKey, u.title, u.t.type, u.t.amount, time.hour * 60 + time.minute, YearMonth.from(time).toString(),
+        )
+    }
+}

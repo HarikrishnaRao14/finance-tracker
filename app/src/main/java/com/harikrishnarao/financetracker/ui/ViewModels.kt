@@ -23,6 +23,8 @@ import com.harikrishnarao.financetracker.domain.Category
 import com.harikrishnarao.financetracker.domain.FrequentPayee
 import com.harikrishnarao.financetracker.domain.Paise
 import com.harikrishnarao.financetracker.domain.PayeeInsights
+import com.harikrishnarao.financetracker.domain.SortByPayee
+import com.harikrishnarao.financetracker.domain.SortGroup
 import com.harikrishnarao.financetracker.domain.Cycle
 import com.harikrishnarao.financetracker.domain.BalTxn
 import com.harikrishnarao.financetracker.domain.Balances
@@ -300,6 +302,9 @@ data class AccountChoice(val key: String?, val label: String, val isCard: Boolea
     }
 }
 
+/** A payee group on the "To sort" view, with its transactions for the edit dialog. */
+data class SortGroupUi(val group: SortGroup, val items: List<UiTxn>)
+
 data class Statement(
     val moneyIn: Paise,
     val moneyOut: Paise,
@@ -328,6 +333,8 @@ class SpendsViewModel(private val repo: FinanceRepository, store: SettingsStore)
         val duplicates: Int = 0,
         val toSort: Int = 0,
         val suggestions: List<FrequentPayee> = emptyList(),
+        /** "To sort" filter: payments grouped by payee, sorted with one tap each. */
+        val sortGroups: List<SortGroupUi> = emptyList(),
         val syncing: Boolean = false,
         val syncStatus: String? = null,
         val smsEnabled: Boolean = false,
@@ -386,6 +393,11 @@ class SpendsViewModel(private val repo: FinanceRepository, store: SettingsStore)
             duplicates = txns.count { it.possibleDuplicate },
             toSort = txns.count { it.category == Category.UNCATEGORISED && it.counts },
             suggestions = payees.filter { it.needsAttention }.take(3),
+            sortGroups = if (f.type != TypeFilter.TO_SORT) emptyList() else {
+                val toSort = shown.filter { it.t.counts }
+                val byId = toSort.associateBy { it.t.id }
+                SortByPayee.group(toSort.toSortItems()).map { g -> SortGroupUi(g, g.ids.mapNotNull(byId::get)) }
+            },
             syncing = sync,
             syncStatus = syncStatus(s),
             smsEnabled = s.smsEnabled,
@@ -439,6 +451,13 @@ class SpendsViewModel(private val repo: FinanceRepository, store: SettingsStore)
 
     fun applySuggestion(p: FrequentPayee, category: Category) =
         viewModelScope.launch { repo.applyCategoryToPayee(p.key, category) }
+
+    /** Sorts every payment in the group; for a named payee the choice is remembered for new SMS too. */
+    fun sortGroup(g: SortGroup, category: Category) = viewModelScope.launch {
+        if (g.key != null) repo.applyCategoryToPayee(g.key, category, g.type, g.ids)
+        else repo.setCategory(g.ids, category)
+        message.value = "Sorted ${g.count} payment(s) as ${category.label}."
+    }
 
     fun delete(t: TransactionEntity) = viewModelScope.launch { repo.deleteTransaction(t) }
     fun keep(t: TransactionEntity) = viewModelScope.launch { repo.keepTransaction(t) }

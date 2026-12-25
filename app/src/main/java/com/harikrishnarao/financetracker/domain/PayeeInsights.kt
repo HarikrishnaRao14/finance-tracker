@@ -50,7 +50,8 @@ object PayeeInsights {
         .map { (key, list) -> analyse(key, list) }
         .sortedWith(compareByDescending<FrequentPayee> { it.needsAttention }.thenByDescending { it.count })
 
-    private fun analyse(key: String, list: List<PayeeTxn>): FrequentPayee {
+    /** Suggestion for one payee's payments (any number of them). */
+    fun analyse(key: String, list: List<PayeeTxn>): FrequentPayee {
         val count = list.size
         val total = list.sumOf { it.amount }
         val avg = total / count

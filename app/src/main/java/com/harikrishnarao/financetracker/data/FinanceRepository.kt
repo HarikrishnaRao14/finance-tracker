@@ -284,6 +284,9 @@ class FinanceRepository(
      * Change one transaction's category. With [applyToMerchant], the app also remembers the
      * choice for this merchant and fixes its other transactions, so it "learns".
      */
+    /** Sets the category of these transactions only (no rule is saved). */
+    suspend fun setCategory(ids: List<Long>, category: Category) = txDao.setCategory(ids, category)
+
     suspend fun recategorise(t: TransactionEntity, category: Category, applyToMerchant: Boolean) {
         val key = Categorizer.merchantKey(t.merchant)
         if (applyToMerchant && key != null) applyCategoryToPayee(key, category, t.type, extraIds = listOf(t.id))
