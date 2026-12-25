@@ -58,6 +58,8 @@ data class Settings(
     val lastSyncSkipped: String = "",
     val incomeOverride: Long = 0,
     val payCycle: PayCycleConfig = PayCycleConfig(),
+    /** Family (household) name, e.g. "Rao Home". Blank = no household yet. */
+    val householdName: String = "",
 )
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
@@ -85,6 +87,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
         val payRule = stringPreferencesKey("pay_rule")
         val payDay = intPreferencesKey("pay_fixed_day")
         val payActual = longPreferencesKey("pay_actual_epoch_day")
+        val household = stringPreferencesKey("household_name")
     }
 
     val settings: Flow<Settings> = store.data.map { p -> p.toSettings() }
@@ -112,10 +115,12 @@ class SettingsStore(private val store: DataStore<Preferences>) {
             fixedDay = this[K.payDay] ?: 1,
             actualPayday = this[K.payActual]?.takeIf { it > 0 }?.let(LocalDate::ofEpochDay),
         ),
+        householdName = this[K.household] ?: "",
     )
 
     suspend fun setTheme(theme: AppTheme) = store.edit { it[K.theme] = theme.name }
     suspend fun setThemeMode(mode: ThemeMode) = store.edit { it[K.themeMode] = mode.name }
+    suspend fun setHouseholdName(name: String) = store.edit { it[K.household] = name }
     suspend fun setUserName(name: String) = store.edit { it[K.name] = name.trim().take(30) }
     suspend fun setBankName(name: String) = store.edit { it[K.bankName] = name.trim().take(60) }
     suspend fun setOnboardingDone(smsEnabled: Boolean) = store.edit {

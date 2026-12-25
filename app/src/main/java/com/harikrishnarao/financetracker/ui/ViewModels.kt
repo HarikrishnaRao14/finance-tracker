@@ -1,5 +1,14 @@
 package com.harikrishnarao.financetracker.ui
 
+import com.harikrishnarao.financetracker.data.HouseholdMember
+import com.harikrishnarao.financetracker.data.HouseholdRepository
+import com.harikrishnarao.financetracker.data.SharedBill
+import com.harikrishnarao.financetracker.data.SharedBillPart
+import com.harikrishnarao.financetracker.data.householdShares
+import com.harikrishnarao.financetracker.domain.Household
+import com.harikrishnarao.financetracker.domain.MemberShare
+import com.harikrishnarao.financetracker.domain.MemberTotal
+import com.harikrishnarao.financetracker.work.BillSchedule
 import android.content.Context
 import android.os.PowerManager
 import androidx.lifecycle.ViewModel
@@ -686,4 +695,67 @@ class SettingsViewModel(private val repo: FinanceRepository, private val store: 
 class SmsActivityViewModel(repo: FinanceRepository) : ViewModel() {
     val log: StateFlow<List<SmsLogEntry>?> = repo.observeSmsLog()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), null)
+}
+
+// ---------------- Family (household) bills ----------------
+
+/** One shared bill with this month's shares, for the Family tab. */
+data class FamilyBillUi(
+    val bill: SharedBill,
+    val parts: List<SharedBillPart>,
+    val shares: List<MemberShare>,
+    val nextDue: LocalDate,
+) {
+    val settled: Boolean get() = Household.isSettled(shares)
+}
+
+class FamilyViewModel(private val household: HouseholdRepository, store: SettingsStore) : ViewModel() {
+    data class State(
+        val loaded: Boolean = false,
+        val householdName: String = "",
+        val userName: String = "",
+        val members: List<HouseholdMember> = emptyList(),
+        val bills: List<FamilyBillUi> = emptyList(),
+        val totals: Map<Long, MemberTotal> = emptyMap(),
+        val monthLabel: String = "",
+    ) {
+        val hasHousehold: Boolean get() = householdName.isNotBlank() && members.isNotEmpty()
+        val pendingTotal: Paise get() = totals.values.sumOf { it.pending }
+        fun name(id: Long): String = members.firstOrNull { it.id == id }?.name ?: "Removed member"
+    }
+
+    private val month = YearMonth.now()
+
+    val state: StateFlow<State> = combine(
+        store.settings,
+        household.observeMembers(),
+        household.observeBills(),
+        household.observeParts(),
+        household.observePayments(month),
+    ) { s, members, bills, parts, payments ->
+        val today = LocalDate.now()
+        val shares = householdShares(bills, parts, payments)
+        val byBill = shares.groupBy { it.billId }
+        val partsByBill = parts.groupBy { it.billId }
+        State(
+            loaded = true,
+            householdName = s.householdName,
+            userName = s.userName,
+            members = members,
+            bills = bills.map { b ->
+                val sh = byBill[b.id].orEmpty()
+                FamilyBillUi(b, partsByBill[b.id].orEmpty(), sh, BillSchedule.nextDueDate(b.dueDay, today, Household.isSettled(sh)))
+            }.sortedWith(compareBy<FamilyBillUi> { it.settled }.thenBy { it.nextDue }),
+            totals = Household.totals(shares),
+            monthLabel = month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM", java.util.Locale.ENGLISH)),
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), State())
+
+    fun create(name: String, yourName: String) = viewModelScope.launch { household.createHousehold(name, yourName) }
+    fun renameHousehold(name: String) = viewModelScope.launch { household.renameHousehold(name) }
+    fun saveMember(m: HouseholdMember) = viewModelScope.launch { household.saveMember(m) }
+    fun deleteMember(m: HouseholdMember) = viewModelScope.launch { household.deleteMember(m) }
+    fun saveBill(b: SharedBill, parts: List<SharedBillPart>) = viewModelScope.launch { household.saveBill(b, parts) }
+    fun deleteBill(id: Long) = viewModelScope.launch { household.deleteBill(id) }
+    fun setPaid(billId: Long, memberId: Long, paid: Paise) = viewModelScope.launch { household.setPaid(billId, memberId, month, paid) }
 }

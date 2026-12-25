@@ -19,9 +19,14 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import com.harikrishnarao.financetracker.data.AccountEntity
 import com.harikrishnarao.financetracker.data.AppTheme
 import com.harikrishnarao.financetracker.data.ThemeMode
+import com.harikrishnarao.financetracker.data.HouseholdMember
+import com.harikrishnarao.financetracker.data.SharedBill
+import com.harikrishnarao.financetracker.data.SharedBillPart
+import com.harikrishnarao.financetracker.domain.SplitRule
 import com.harikrishnarao.financetracker.data.Bill
 import com.harikrishnarao.financetracker.data.DetectedSender
 import com.harikrishnarao.financetracker.data.SmsLogEntry
@@ -82,6 +87,12 @@ class ScreenshotTest {
 
     private fun scrollTo(text: String) =
         compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = true, ignoreCase = true))
+
+    /** Scroll the screen's list back to the very top. */
+    private fun toTop() {
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToIndex(0)
+        compose.waitForIdle()
+    }
 
     private fun tab(route: String) = compose.onNodeWithTag("tab_$route").performClick()
 
@@ -147,12 +158,12 @@ class ScreenshotTest {
             click("Cancel")
         }
         step("sort_by_payee") {
-            scrollTo("To sort")
+            toTop() // the filter chips are at the top of the list
             compose.onAllNodesWithText("To sort", substring = true).onFirst().performClick()
             waitForText("Sort by payee")
             scrollTo("Sort by payee")
             save("07b_sort_by_payee", compose.onRoot())
-            scrollTo("To sort"); click("All") // back to all
+            toTop(); click("All") // back to all
             compose.waitForIdle()
         }
 
@@ -161,6 +172,18 @@ class ScreenshotTest {
         step("analysis_budget") { pageDown(2); save("09_analysis_budget", compose.onRoot()) }
 
         step("bills") { tab("bills"); waitForText("Internet"); save("10_bills", compose.onRoot()) }
+        step("bills_family") {
+            click("Family")
+            waitForText("Streaming")
+            save("10b_bills_family", compose.onRoot())
+            scrollTo("Electricity")
+            save("10c_bills_family_more", compose.onRoot())
+            click("Streaming · ₹649")
+            compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
+            save("10d_family_bill_dialog", compose.onNode(isDialog()))
+            click("Cancel")
+            toTop(); click("My bills")
+        }
 
         step("settings") {
             tab("home")
@@ -302,6 +325,23 @@ class ScreenshotTest {
         c.settings.setSmsEnabled(true)
         c.settings.setParserVersion(SmsParser.VERSION)
         c.settings.recordSync(now - hour, now - hour, read = 6, added = 4, skipped = "1 OTP · 1 promo")
+        // Family: four members, two shared bills, some paid this month.
+        c.household.createHousehold("Rao Home", "Harikrishna")
+        listOf("Veena", "Amma", "Ravi").forEach { c.household.saveMember(HouseholdMember(name = it)) }
+        val fam = c.household.members()
+        val streaming = c.household.saveBill(
+            SharedBill(name = "Streaming", amount = 649_00, dueDay = 28, splitRule = SplitRule.EQUAL),
+            fam.map { SharedBillPart(0, it.id) },
+        )
+        val electricity = c.household.saveBill(
+            SharedBill(name = "Electricity", amount = 2_400_00, dueDay = 10, splitRule = SplitRule.PERCENT),
+            listOf(SharedBillPart(0, fam[0].id, 5_000), SharedBillPart(0, fam[1].id, 2_500), SharedBillPart(0, fam[3].id, 2_500)),
+        )
+        val month = java.time.YearMonth.now()
+        c.household.setPaid(streaming, fam[0].id, month, 162_25)
+        c.household.setPaid(streaming, fam[1].id, month, 162_25)
+        c.household.setPaid(streaming, fam[3].id, month, 100_00)
+        c.household.setPaid(electricity, fam[0].id, month, 1_200_00)
         c.settings.setThemeMode(ThemeMode.DARK) // main screenshots in dark; light ones come later
         c.settings.setOnboardingDone(smsEnabled = true)
     }
